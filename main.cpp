@@ -331,10 +331,10 @@ static void printJson(const QString& tag, const UserModel& u)
 }
 
 int main(int argc, char *argv[]) {
-//    QApplication app(argc, argv);
+    QApplication app(argc, argv);
 
     Logger::instance().init("./log","log_",true,true);
-    SqzApplication sq(argc,argv);
+    SqzApplication sq;
     sq.LogRegClass();
 
     //    MainWindow win;
@@ -356,5 +356,5 @@ int main(int argc, char *argv[]) {
     //     ENumTest();
     //modelTest();
 
-    return sq.Exec();
+    return app.exec();
 }

@@ -10,7 +10,7 @@ CONFIG      += warn_off
 #INCLUDEPATH += /opt/QtFluentWidgets/include/Fluent
 #LIBS += -L/opt/QtFluentWidgets/lib -lQtFluentWidgets
 
-VERSION = 1.0.2
+VERSION = 1.0.3
 DEFINES += APP_PRO_VERSION=\\\"$$VERSION\\\"
 
 CONFIG(debug,debug|release){

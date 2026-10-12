@@ -14,11 +14,10 @@ namespace Sqz
 {
 
 SqzApplication* SqzApplication::m_s_instance = nullptr;
-SqzApplication::SqzApplication(int& argc, char** argv)
-    :m_app(new QApplication(argc, argv))
+SqzApplication::SqzApplication()
 {
     m_s_instance = this;
-    m_ConfigValid = LoadConfig();
+    if (LoadConfig()) { logerror << " 配置加载失败，终止初始化";}
 
     Init();
 }
@@ -265,7 +264,6 @@ bool SqzApplication::ParseJson(const QJsonDocument &doc)
 
 bool SqzApplication::Init()
 {
-    if (!m_ConfigValid) { logerror << " 配置加载失败，终止初始化"; return false; }
 
     if (!BatchRegisterClass()) {logerror << " 类注册阶段失败，终止初始化";return false;}
 
@@ -289,11 +287,6 @@ bool SqzApplication::Init()
     qApp->setApplicationDisplayName(m_Cfg.AppName);
     qApp->setApplicationVersion(m_Cfg.Version);
     return true;
-}
-
-int SqzApplication::Exec()
-{
-    return m_app->exec();
 }
 
 void SqzApplication::QuitApp()

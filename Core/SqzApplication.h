@@ -55,14 +55,12 @@ class SQZ_FRAMEWORK_API SqzApplication : public QObject
     Q_OBJECT
 public:
     // 构造接管程序入口参数，自动创建Core/Gui底层App
-    explicit SqzApplication(int& argc, char** argv);
+    explicit SqzApplication();
     ~SqzApplication() override;
 
     static SqzApplication* instance();
     // 完整初始化流程：加载配置→注册类→启动组件
     bool Init();
-
-    int Exec();
 
     // 触发延迟安全退出
     void QuitApp();
@@ -127,11 +125,8 @@ private slots:
     void OnMainWindowClose();
 
 private:
-    std::unique_ptr<QApplication> m_app;
 
     AppConfig m_Cfg;
-
-    bool m_ConfigValid = false;
 
     bool m_InitFailed = false;   // D1：主窗口创建失败标志，Init 中检查后返回 false 中止启动
 
