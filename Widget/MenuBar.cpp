@@ -6,7 +6,7 @@
 // ============================ MenuNode ============================
 MenuNode::MenuNode(const QString& text,
                    BtnState state,
-                   std::function<void()> callback,
+                   MenuCallback callback,
                    const QList<MenuNode*>& children,
                    int order,
                    bool isBack,
@@ -20,13 +20,33 @@ MenuNode::MenuNode(const QString& text,
 }
 
 // ============================ MenuButton ============================
-MenuButton::MenuButton(MenuNode* node, QWidget* parent)
-    : QPushButton(parent), m_node(node) {
+MenuButton::MenuButton(MenuNode* node, MenuBar* bar, QWidget* parent)
+    : QPushButton(parent), m_node(node), m_bar(bar) {   // ← 初始化 m_bar
     setText(node->text);
 }
 
 MenuNode* MenuButton::node() const {
     return m_node;
+}
+
+// 新增：读取当前状态（实时来自节点）
+BtnState MenuButton::state() const {
+    return m_node ? m_node->state : BtnState::Of;
+}
+
+// 新增：设置状态，委托给 MenuBar::setNodeState 统一同步
+// 这样能保证 m_currentOn、样式、节点状态三者一致
+void MenuButton::setNodeState(BtnState s) {
+    if (m_bar && m_node) {
+        m_bar->setNodeState(m_node, s);
+    }
+}
+
+// 新增：设置文本，委托给 MenuBar::setText 统一同步
+void MenuButton::setNodeText(const QString& t) {
+    if (m_bar && m_node) {
+        m_bar->setText(m_node, t);
+    }
 }
 
 // ============================ MenuEngine ============================
@@ -45,15 +65,15 @@ void MenuEngine::enter(MenuNode* node) {
     if (!node) return;
     if (!node->children.isEmpty()) {
         for(auto* child : node->children){
-            if(!child->isBack){
+            if(!child->isBack && child->state != BtnState::Bk){
                 child->state = BtnState::Of;
             }
         }
-
         m_currentPath.append(node);
         emit pathChanged(m_currentPath);
     } else {
-        if (node->callback) node->callback();
+        // 引擎侧没有对应按钮，传 nullptr（回调里需自行判空）
+        if (node->callback) node->callback(nullptr);
     }
 }
 
@@ -79,7 +99,8 @@ QList<MenuNode*> MenuEngine::getCurrentNodes() const {
 }
 
 void MenuEngine::triggerNode(MenuNode* node) {
-    if (node && node->callback) node->callback();
+    // 引擎侧没有按钮，传 nullptr
+    if (node && node->callback) node->callback(nullptr);
 }
 
 void MenuEngine::clearNode(MenuNode* node) {
@@ -231,12 +252,20 @@ BtnState MenuBar::getState(MenuButton* btn) const {
     return node->state;
 }
 
+BtnState MenuBar::getState(const QString &text) const
+{
+    MenuButton* btn = getBtn(text);
+    if (!btn) return BtnState::Of;
+    return getState(btn);
+}
+
 // ===== 触发执行（带视觉反馈） =====
 void MenuBar::trigger(MenuNode* node) {
     if (!node) return;
     MenuButton* targetBtn = getBtn(node);
     if(!targetBtn){
-        if(node->callback) node->callback();
+        // 找不到对应按钮（比如该节点未被显示），传 nullptr
+        if(node->callback) node->callback(nullptr);
         return;
     }
 
@@ -249,7 +278,7 @@ void MenuBar::trigger(MenuNode* node) {
 
     if (node->state == BtnState::Bk) {
         flash(targetBtn);
-        if (node->callback) node->callback();
+        if (node->callback) node->callback(targetBtn);   // ← 传 targetBtn
     } else {
         simulateClick(targetBtn);
     }
@@ -359,7 +388,10 @@ void MenuBar::onButtonClicked(MenuButton* btn) {
             flash(btn);
         }
         if (m_engine) m_engine->back();
-        if (node->callback) node->callback();
+        // back() 会触发 pathChanged → clearWidgets()，btn 已 deleteLater
+        // 用 QPointer 兜底，防止回调里再用 btn 时已失效
+        QPointer<MenuButton> safeBtn(btn);
+        if (node->callback) node->callback(safeBtn.data());   // ← 传 btn
         return;
     }
 
@@ -372,7 +404,7 @@ void MenuBar::onButtonClicked(MenuButton* btn) {
     // 叶子节点：切换状态并执行回调
     if (node->state == BtnState::Bk) {
         flash(btn);
-        if (node->callback) node->callback();
+        if (node->callback) node->callback(btn);   // ← 传 btn
         return;
     }
 
@@ -401,7 +433,7 @@ void MenuBar::onButtonClicked(MenuButton* btn) {
         node->state = (node->state == BtnState::Of) ? BtnState::On : BtnState::Of;
         updateStyle(btn);
     }
-    if (node->callback) node->callback();
+    if (node->callback) node->callback(btn);   // ← 传 btn
 }
 
 // ===== 控件管理 =====
@@ -415,7 +447,7 @@ void MenuBar::clearWidgets() {
 }
 
 MenuButton* MenuBar::createButton(MenuNode* node) {
-    auto* btn = new MenuButton(node, this);
+    auto* btn = new MenuButton(node, this, this);   // ← 多传一个 this 作为 MenuBar*
     btn->setProperty("state", stateToString(node->state));
     if (node->isBack) {
         btn->setProperty("isBack", true);
@@ -506,7 +538,7 @@ void MenuBar::simulateClick(MenuButton* btn) {
         updateStyle(btn);
     }
 
-    if (node->callback) node->callback();
+    if (node->callback) node->callback(btn);   // ← 传 btn
 }
 
 QString MenuBar::stateToString(BtnState state) const {

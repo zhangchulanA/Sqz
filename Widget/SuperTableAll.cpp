@@ -49,20 +49,36 @@ void SuperTableModel::clearAllData()
     beginResetModel();
     m_originData.clear();
     m_showIndex.clear();
+    m_currentPage = 0;
     endResetModel();
     emit jsonDataChanged();
+    notifyPageStateChanged();
 }
 
 /**
  * @brief 追加行数据到表格
  * @param rows 要追加的行数据列表
- * 修复：原实现在 beginInsertRows/endInsertRows 之间调用 doFilter()，导致声明行数
- *       与实际行数不一致（有筛选时新行可能不匹配），视图状态错乱甚至崩溃。
- * 新方案：增量筛选——只追加命中筛选的行到 m_showIndex，保留视图选中/滚动状态。
+ * 分页模式下（pageSize>0）采用模型重置，保证总页数/当前页正确；
+ * 不分页模式下保留原有增量插入逻辑（只追加命中筛选的行到 m_showIndex）
  */
 void SuperTableModel::appendRows(const QList<TableRowData> &rows)
 {
     if (rows.isEmpty()) return;
+
+    // 分页模式：直接整体重置，简单可靠（分页场景数据量通常可控）
+    if (m_pageSize > 0)
+    {
+        beginResetModel();
+        m_originData.append(rows);
+        doFilter();
+        // 追加后 clamp 当前页
+        int pc = pageCount();
+        if (m_currentPage >= pc) m_currentPage = qMax(0, pc - 1);
+        endResetModel();
+        emit jsonDataChanged();
+        notifyPageStateChanged();
+        return;
+    }
 
     // 原始数据总是全量保存
     int originStart = m_originData.size();
@@ -78,7 +94,11 @@ void SuperTableModel::appendRows(const QList<TableRowData> &rows)
     }
 
     if (visibleNewIndices.isEmpty())
+    {
+        emit jsonDataChanged();
+        notifyPageStateChanged();
         return;  // 视图层一行都不用插
+    }
 
     const int first = m_showIndex.size();
     const int last  = first + visibleNewIndices.size() - 1;
@@ -86,37 +106,43 @@ void SuperTableModel::appendRows(const QList<TableRowData> &rows)
     m_showIndex.append(visibleNewIndices);
     endInsertRows();
     emit jsonDataChanged();
+    notifyPageStateChanged();
 }
 
 /**
  * @brief 获取指定行的展示数据
- * @param idx 行索引（展示数据的索引）
+ * @param idx 行索引（当前页内行号）
  * @return 该行数据，索引越界返回空TableRowData
- * 修复：通过 m_showIndex 间接访问 m_originData，不再使用 m_showData 副本
  */
 TableRowData SuperTableModel::getRow(int idx) const
 {
-    if (idx < 0 || idx >= m_showIndex.size()) return {};
-    return m_originData[m_showIndex[idx]];
+    int originIdx = originIndexOfDisplayRow(idx);
+    if (originIdx < 0) return {};
+    return m_originData[originIdx];
 }
 
 /**
- * @brief 获取所有展示数据行
- * @return 展示数据列表（筛选后的结果）
- * 修复：通过 m_showIndex 从 m_originData 构建列表
+ * @brief 获取当前页所有展示数据行
+ * @return 当前页展示数据列表
  */
 QList<TableRowData> SuperTableModel::getAllRows() const
 {
     QList<TableRowData> result;
-    result.reserve(m_showIndex.size());
-    for (int idx : m_showIndex)
-        result.append(m_originData[idx]);
+    int n = rowCount();
+    result.reserve(n);
+    for (int i = 0; i < n; ++i)
+    {
+        int originIdx = originIndexOfDisplayRow(i);
+        if (originIdx >= 0)
+            result.append(m_originData[originIdx]);
+    }
     return result;
 }
 
 /**
  * @brief 设置列筛选条件
- * @param colKey 要筛选的列名 * @param filter 筛选关键词（自动去除首尾空格）
+ * @param colKey 要筛选的列名
+ * @param filter 筛选关键词（自动去除首尾空格）
  * 保存筛选条件，触发模型重置前的通知，执行筛选，触发模型重置后的通知，视图同步刷新筛选结果
  */
 void SuperTableModel::setFilterText(const QString &colKey, const QString &filter)
@@ -125,8 +151,12 @@ void SuperTableModel::setFilterText(const QString &colKey, const QString &filter
     m_filterText = filter.trimmed();
     beginResetModel();
     doFilter();
+    // 筛选后当前页可能越界，clamp 到合法范围
+    int pc = pageCount();
+    if (m_currentPage >= pc) m_currentPage = qMax(0, pc - 1);
     endResetModel();
     emit jsonDataChanged();
+    notifyPageStateChanged();
 }
 
 /**
@@ -139,8 +169,11 @@ void SuperTableModel::clearFilter()
     m_filterText.clear();
     beginResetModel();
     doFilter();
+    int pc = pageCount();
+    if (m_currentPage >= pc) m_currentPage = qMax(0, pc - 1);
     endResetModel();
     emit jsonDataChanged();
+    notifyPageStateChanged();
 }
 
 /**
@@ -151,6 +184,120 @@ void SuperTableModel::clearFilter()
 void SuperTableModel::setRowColorRule(const RowColorFunc &func)
 {
     m_rowColorFunc = func;
+}
+
+// ========================== 分页接口实现 ==========================
+/**
+ * @brief 设置每页行数
+ * @param size 每页行数，<=0 表示关闭分页
+ * 设置后会 clamp 当前页到合法范围，并触发模型重置
+ */
+void SuperTableModel::setPageSize(int size)
+{
+    int newSize = qMax(0, size);
+    if (newSize == m_pageSize) return;
+
+    beginResetModel();
+    m_pageSize = newSize;
+    if (m_pageSize <= 0)
+    {
+        m_currentPage = 0;  // 关闭分页时回到全量展示，页号无意义
+    }
+    else
+    {
+        int pc = pageCount();
+        if (m_currentPage >= pc) m_currentPage = qMax(0, pc - 1);
+    }
+    endResetModel();
+    notifyPageStateChanged();
+    emit pageChanged(m_currentPage, pageCount());
+}
+
+/**
+ * @brief 获取每页行数（<=0 表示不分页）
+ */
+int SuperTableModel::pageSize() const
+{
+    return m_pageSize;
+}
+
+/**
+ * @brief 获取当前页索引（0-based）
+ */
+int SuperTableModel::currentPage() const
+{
+    return m_currentPage;
+}
+
+/**
+ * @brief 获取总页数（不分页时返回1；无数据时返回1）
+ */
+int SuperTableModel::pageCount() const
+{
+    if (m_pageSize <= 0)
+        return 1;
+    int total = m_showIndex.size();
+    if (total <= 0)
+        return 1;
+    return (total + m_pageSize - 1) / m_pageSize;
+}
+
+/**
+ * @brief 获取筛选后的总行数（不受分页影响）
+ */
+int SuperTableModel::totalRowCount() const
+{
+    return m_showIndex.size();
+}
+
+/**
+ * @brief 跳转到指定页（自动 clamp 到 [0, pageCount-1]）
+ * @param page 目标页索引（0-based）
+ */
+void SuperTableModel::goToPage(int page)
+{
+    if (m_pageSize <= 0)
+        return;  // 不分页时无操作
+    int pc = pageCount();
+    int target = qBound(0, page, pc - 1);
+    if (target == m_currentPage) return;
+
+    beginResetModel();
+    m_currentPage = target;
+    endResetModel();
+    emit pageChanged(m_currentPage, pc);
+}
+
+/**
+ * @brief 跳转到首页
+ */
+void SuperTableModel::goToFirstPage()
+{
+    goToPage(0);
+}
+
+/**
+ * @brief 跳转到末页
+ */
+void SuperTableModel::goToLastPage()
+{
+    goToPage(pageCount() - 1);
+}
+
+/**
+ * @brief 跳转到上一页（已在首页则无操作）
+ */
+void SuperTableModel::goToPrevPage()
+{
+    goToPage(m_currentPage - 1);
+}
+
+/**
+ * @brief 跳转到下一页（已在末页则无操作）
+ */
+void SuperTableModel::goToNextPage()
+{
+    goToPage(m_currentPage + 1);
 }
 
 // ========================== JSON序列化接口实现 ==========================
@@ -229,7 +376,6 @@ TableRowData SuperTableModel::jsonToRow(const QJsonObject& json) const
 /**
  * @brief 获取所有原始数据的JSON数组表示
  * @return 包含所有原始数据行的QJsonArray
- * 修复：QJsonArray没有reserve()方法，移除reserve调用
  */
 QJsonArray SuperTableModel::getJsonData() const
 {
@@ -258,21 +404,25 @@ void SuperTableModel::setJsonData(const QJsonArray& data)
         }
     }
     doFilter();  // 重新应用筛选条件
+    int pc = pageCount();
+    if (m_currentPage >= pc) m_currentPage = qMax(0, pc - 1);
     endResetModel();
     emit jsonDataChanged();
+    notifyPageStateChanged();
 }
 
 /**
  * @brief 获取指定展示行的JSON对象表示
- * @param rowIndex 展示数据中的行索引
+ * @param rowIndex 展示数据中的行索引（当前页内行号）
  * @return 该行数据的QJsonObject
  */
 QJsonObject SuperTableModel::getRowJson(int rowIndex) const
 {
-    if (rowIndex < 0 || rowIndex >= m_showIndex.size()) {
+    int originIdx = originIndexOfDisplayRow(rowIndex);
+    if (originIdx < 0) {
         return QJsonObject();
     }
-    return rowToJson(m_originData[m_showIndex[rowIndex]]);
+    return rowToJson(m_originData[originIdx]);
 }
 
 /**
@@ -290,17 +440,17 @@ QJsonObject SuperTableModel::getRowJsonByOriginIndex(int originIdx) const
 
 /**
  * @brief 更新指定展示行的数据（通过JSON对象）
- * @param rowIndex 展示数据中的行索引
+ * @param rowIndex 展示数据中的行索引（当前页内行号）
  * @param data 新的行数据JSON对象
  * @return 是否更新成功
  */
 bool SuperTableModel::setRowJson(int rowIndex, const QJsonObject& data)
 {
-    if (rowIndex < 0 || rowIndex >= m_showIndex.size()) {
+    int originIdx = originIndexOfDisplayRow(rowIndex);
+    if (originIdx < 0) {
         return false;
     }
 
-    int originIdx = m_showIndex[rowIndex];
     m_originData[originIdx] = jsonToRow(data);
 
     // 触发该行所有列的更新通知
@@ -314,7 +464,7 @@ bool SuperTableModel::setRowJson(int rowIndex, const QJsonObject& data)
 
 // ========================== 查找和更新功能实现 ==========================
 /**
- * @brief 根据指定列的值查找匹配的行索引（展示数据中的索引）
+ * @brief 根据指定列的值查找匹配的行索引（当前页内行号）
  */
 QList<int> SuperTableModel::findRowsByColumn(const QString& colKey, const QString& value) const
 {
@@ -322,9 +472,12 @@ QList<int> SuperTableModel::findRowsByColumn(const QString& colKey, const QStrin
     if (colKey.isEmpty() || value.isEmpty())
         return matchedRows;
 
-    for (int i = 0; i < m_showIndex.size(); ++i)
+    int n = rowCount();
+    for (int i = 0; i < n; ++i)
     {
-        const TableRowData& row = m_originData[m_showIndex[i]];
+        int originIdx = originIndexOfDisplayRow(i);
+        if (originIdx < 0) continue;
+        const TableRowData& row = m_originData[originIdx];
         QString cellValue = row.get(colKey).toString();
         if (cellValue.contains(value, Qt::CaseInsensitive))
             matchedRows.append(i);
@@ -333,7 +486,7 @@ QList<int> SuperTableModel::findRowsByColumn(const QString& colKey, const QStrin
 }
 
 /**
- * @brief 根据指定列的值精确查找匹配的行索引
+ * @brief 根据指定列的值精确查找匹配的行索引（当前页内行号）
  */
 QList<int> SuperTableModel::findRowsByColumnExact(const QString& colKey, const QString& value) const
 {
@@ -341,9 +494,12 @@ QList<int> SuperTableModel::findRowsByColumnExact(const QString& colKey, const Q
     if (colKey.isEmpty())
         return matchedRows;
 
-    for (int i = 0; i < m_showIndex.size(); ++i)
+    int n = rowCount();
+    for (int i = 0; i < n; ++i)
     {
-        const TableRowData& row = m_originData[m_showIndex[i]];
+        int originIdx = originIndexOfDisplayRow(i);
+        if (originIdx < 0) continue;
+        const TableRowData& row = m_originData[originIdx];
         QString cellValue = row.get(colKey).toString();
         if (cellValue == value)
             matchedRows.append(i);
@@ -352,14 +508,17 @@ QList<int> SuperTableModel::findRowsByColumnExact(const QString& colKey, const Q
 }
 
 /**
- * @brief 更新指定展示行中某列的数据
+ * @brief 更新指定展示行中某列的数据（当前页内行号）
  */
 bool SuperTableModel::updateRowCell(int rowIndex, const QString& colKey, const QVariant& newValue)
 {
-    if (rowIndex < 0 || rowIndex >= m_showIndex.size() || colKey.isEmpty())
+    if (colKey.isEmpty())
         return false;
 
-    int originIdx = m_showIndex[rowIndex];
+    int originIdx = originIndexOfDisplayRow(rowIndex);
+    if (originIdx < 0)
+        return false;
+
     m_originData[originIdx].set(colKey, newValue);
 
     // 找到该行对应的列索引，触发数据变更通知
@@ -377,7 +536,7 @@ bool SuperTableModel::updateRowCell(int rowIndex, const QString& colKey, const Q
 }
 
 /**
- * @brief 根据某列值查找并更新该行中其他列的数据
+ * @brief 根据某列值查找并更新该行中其他列的数据（当前页内）
  */
 int SuperTableModel::updateRowsByColumn(const QString& searchColKey, const QString& searchValue,
                                         const QMap<QString, QVariant>& updates)
@@ -392,7 +551,8 @@ int SuperTableModel::updateRowsByColumn(const QString& searchColKey, const QStri
     int updateCount = 0;
     for (int rowIndex : matchedRows)
     {
-        int originIdx = m_showIndex[rowIndex];
+        int originIdx = originIndexOfDisplayRow(rowIndex);
+        if (originIdx < 0) continue;
         // 更新多个列
         for (auto it = updates.begin(); it != updates.end(); ++it)
         {
@@ -413,7 +573,7 @@ int SuperTableModel::updateRowsByColumn(const QString& searchColKey, const QStri
 }
 
 /**
- * @brief 根据某列值精确查找并更新该行中其他列的数据
+ * @brief 根据某列值精确查找并更新该行中其他列的数据（当前页内）
  */
 int SuperTableModel::updateRowsByColumnExact(const QString& searchColKey, const QString& searchValue,
                                              const QMap<QString, QVariant>& updates)
@@ -428,7 +588,8 @@ int SuperTableModel::updateRowsByColumnExact(const QString& searchColKey, const 
     int updateCount = 0;
     for (int rowIndex : matchedRows)
     {
-        int originIdx = m_showIndex[rowIndex];
+        int originIdx = originIndexOfDisplayRow(rowIndex);
+        if (originIdx < 0) continue;
         for (auto it = updates.begin(); it != updates.end(); ++it)
         {
             m_originData[originIdx].set(it.key(), it.value());
@@ -447,14 +608,19 @@ int SuperTableModel::updateRowsByColumnExact(const QString& searchColKey, const 
 }
 
 /**
- * @brief 获取表格行数（展示数据）
+ * @brief 获取表格行数（当前页展示数据）
  * @param parent 父索引（表格中无效）
- * @return 展示索引的行数，父索引有效则返回0（表格非树形结构）
+ * @return 当前页行数；不分页时为筛选后总行数；父索引有效则返回0
  */
 int SuperTableModel::rowCount(const QModelIndex &parent) const
 {
     if (parent.isValid()) return 0;
-    return m_showIndex.size();
+    if (m_pageSize <= 0)
+        return m_showIndex.size();
+    int first = m_currentPage * m_pageSize;
+    int remain = m_showIndex.size() - first;
+    if (remain <= 0) return 0;
+    return qMin(m_pageSize, remain);
 }
 
 /**
@@ -482,11 +648,15 @@ QVariant SuperTableModel::data(const QModelIndex &index, int role) const
 {
     int r = index.row();
     int c = index.column();
-    if (r < 0 || r >= m_showIndex.size() || c < 0 || c >= m_columns.size())
+    if (c < 0 || c >= m_columns.size())
         return QVariant();
 
-    // 修复：通过 m_showIndex 间接访问 m_originData（单一存储）
-    const TableRowData& row = m_originData[m_showIndex[r]];
+    // 通过 originIndexOfDisplayRow 间接访问 m_originData（分页/不分页统一）
+    int originIdx = originIndexOfDisplayRow(r);
+    if (originIdx < 0)
+        return QVariant();
+
+    const TableRowData& row = m_originData[originIdx];
     const TableColumnConfig& colCfg = m_columns[c];
 
     if (role == Qt::DisplayRole)
@@ -539,11 +709,7 @@ Qt::ItemFlags SuperTableModel::flags(const QModelIndex &index) const
  * @param value 新值
  * @param role 数据角色（仅处理编辑角色）
  * @return 是否设置成功
- * 步骤：
- * 1. 校验角色和索引有效性，无效则返回false
- * 2. 更新展示数据中对应单元格的值
- * 3. 同步更新原始数据中同索引行的对应单元格值（解决数据不一致问题）
- * 4. 触发数据变更通知，视图刷新该单元格
+ * 通过 originIndexOfDisplayRow 反查原始数据下标，直接修改 m_originData
  */
 bool SuperTableModel::setData(const QModelIndex &index, const QVariant &value, int role)
 {
@@ -552,14 +718,14 @@ bool SuperTableModel::setData(const QModelIndex &index, const QVariant &value, i
 
     int r = index.row();
     int c = index.column();
-    if (r < 0 || r >= m_showIndex.size() || c < 0 || c >= m_columns.size())
+    if (c < 0 || c >= m_columns.size())
+        return false;
+
+    int originIdx = originIndexOfDisplayRow(r);
+    if (originIdx < 0)
         return false;
 
     TableColumnConfig col = m_columns[c];
-
-    // 修复：通过 m_showIndex 反查原始数据下标，直接修改 m_originData
-    // 单一存储结构天然保证展示数据和原始数据同步，无需手动维护两份副本
-    int originIdx = m_showIndex[r];
     m_originData[originIdx].set(col.name, value);
 
     emit dataChanged(index, index);
@@ -571,7 +737,7 @@ bool SuperTableModel::setData(const QModelIndex &index, const QVariant &value, i
  * @brief 执行数据筛选逻辑
  * 重建 m_showIndex 映射数组：无筛选条件则映射所有原始行；
  * 有筛选条件则只映射匹配行（列值包含关键词，大小写不敏感）
- * 修复：不再拷贝行数据，只重建索引数组，零拷贝、O(n)
+ * 注意：此函数不发射 pageCountChanged，调用方需在 endResetModel 后调用 notifyPageStateChanged()
  */
 void SuperTableModel::doFilter()
 {
@@ -588,7 +754,6 @@ void SuperTableModel::doFilter()
  * @brief 判断单行数据是否匹配当前筛选条件
  * @param row 待检查的行数据
  * @return true 表示匹配（应展示），false 表示不匹配
- * 修复：提取为纯函数，doFilter 和 appendRows 共用，确保筛选逻辑一致性
  */
 bool SuperTableModel::rowMatchesFilter(const TableRowData& row) const
 {
@@ -611,14 +776,57 @@ TableColumnConfig SuperTableModel::getColumnBySection(int sec) const
     return {};
 }
 
+/**
+ * @brief 将当前页内的展示行号映射为原始数据下标
+ * @param displayRow 当前页内的展示行号（0-based）
+ * @return m_originData 的下标；越界返回 -1
+ * @note 分页与不分页逻辑在此收敛，所有对原始数据的访问统一走此函数
+ */
+int SuperTableModel::originIndexOfDisplayRow(int displayRow) const
+{
+    if (displayRow < 0) return -1;
+    if (m_pageSize <= 0)
+    {
+        if (displayRow >= m_showIndex.size()) return -1;
+        return m_showIndex[displayRow];
+    }
+    int first = m_currentPage * m_pageSize;
+    int idx = first + displayRow;
+    if (idx < 0 || idx >= m_showIndex.size()) return -1;
+    return m_showIndex[idx];
+}
+
+/**
+ * @brief 根据 m_showIndex 中的下标获取原始数据下标
+ * @param showIdx m_showIndex 中的下标
+ * @return 原始数据下标；越界返回 -1
+ */
+int SuperTableModel::originIndexFromShowIndex(int showIdx) const
+{
+    if (showIdx < 0 || showIdx >= m_showIndex.size()) return -1;
+    return m_showIndex[showIdx];
+}
+
+/**
+ * @brief 数据量变化后，clamp 当前页并发射 pageCountChanged 信号
+ * @note 需在 endResetModel 之后调用
+ */
+void SuperTableModel::notifyPageStateChanged()
+{
+    // 确保当前页不会越界（防止外部直接改数据后页号失效）
+    int pc = pageCount();
+    if (m_pageSize > 0 && m_currentPage >= pc)
+        m_currentPage = qMax(0, pc - 1);
+    emit pageCountChanged(m_showIndex.size());
+}
+
 // ====================== SuperTableDelegate ======================
 
 /**
  * @brief 统一判断单元格文本是否表示复选框"选中"状态
  * @param text 单元格文本
  * @return true 表示选中
- * 修复：paint 和 editorEvent 共用此函数，确保判断逻辑一致
- * 支持 "true"(大小写不敏感) 和 "1" 两种表示
+ * @note 支持 "true"(大小写不敏感) 和 "1" 两种表示
  */
 static bool isCheckboxChecked(const QString& text)
 {
@@ -654,16 +862,24 @@ void SuperTableDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
 
     // 修复：缓存 index.data() 结果，避免在 paint 中重复虚拟调用
     QVariant bgVar = index.data(Qt::BackgroundRole);
-    if (option.state & QStyle::State_Selected)
-        painter->fillRect(option.rect, QColor(220,240,255));
+    if (option.state & QStyle::State_Selected){
+        QColor selBg = option.palette.color(QPalette::Highlight);
+//        painter->fillRect(option.rect, QColor(220,240,255));
+    }
     else if (bgVar.isValid())
         painter->fillRect(option.rect, bgVar.value<QColor>());
     else
-        painter->fillRect(option.rect, Qt::white);
+        painter->fillRect(option.rect,option.palette.base());
+//        painter->fillRect(option.rect, Qt::white);
 
     // 缓存 cellType 和 cellText，减少 data() 调用次数
     TableCellType cellType = static_cast<TableCellType>(index.data(Qt::UserRole).toInt());
     QString cellText = index.data(Qt::DisplayRole).toString();
+
+    QColor textColor = (option.state & QStyle::State_Selected)
+            ? option.palette.color(QPalette::HighlightedText)
+            : option.palette.color(QPalette::Text);
+    painter->setPen(textColor);
 
     switch (cellType)
     {
@@ -818,7 +1034,6 @@ void SuperTableDelegate::drawCheckBox(QPainter *p, const QStyleOptionViewItem &o
  * @param val 当前进度值
  * @param max 进度最大值
  * 进度条区域：上下左右缩进8像素，绘制外框；按比例绘制蓝色填充进度，居中显示百分比文本
- * 修复：钳制 val 和 max 防止除零、负宽、溢出
  */
 void SuperTableDelegate::drawProgress(QPainter *p, const QStyleOptionViewItem &opt, int val, int max) const
 {
@@ -905,6 +1120,12 @@ SuperTableWidget::SuperTableWidget(QWidget *parent)
     connect(m_model, &SuperTableModel::jsonDataChanged,
             this, &SuperTableWidget::tableDataChanged);
 
+    // 连接分页信号（转发）
+    connect(m_model, &SuperTableModel::pageChanged,
+            this, &SuperTableWidget::pageChanged);
+    connect(m_model, &SuperTableModel::pageCountChanged,
+            this, &SuperTableWidget::pageCountChanged);
+
     // 连接行数变化信号到槽函数
     connect(m_model, &QAbstractTableModel::rowsInserted,
             this, &SuperTableWidget::onRowCountChanged);
@@ -982,7 +1203,7 @@ void SuperTableWidget::clearFilter()
 
 /**
  * @brief 获取选中的行数据
- * @return 选中行的展示数据列表
+ * @return 选中行的展示数据列表（当前页内）
  * 遍历选中的行索引，从模型中获取对应行数据，返回列表
  */
 QList<TableRowData> SuperTableWidget::getSelectedRows() const
@@ -997,6 +1218,57 @@ QList<TableRowData> SuperTableWidget::getSelectedRows() const
 TableRowData SuperTableWidget::getRow(int index)
 {
     return m_model->getRow(index);
+}
+
+// ========== 分页接口实现（转发到模型） ==========
+void SuperTableWidget::setPageSize(int size)
+{
+    m_model->setPageSize(size);
+}
+
+int SuperTableWidget::pageSize() const
+{
+    return m_model->pageSize();
+}
+
+int SuperTableWidget::currentPage() const
+{
+    return m_model->currentPage();
+}
+
+int SuperTableWidget::pageCount() const
+{
+    return m_model->pageCount();
+}
+
+int SuperTableWidget::totalRowCount() const
+{
+    return m_model->totalRowCount();
+}
+
+void SuperTableWidget::goToPage(int page)
+{
+    m_model->goToPage(page);
+}
+
+void SuperTableWidget::goToFirstPage()
+{
+    m_model->goToFirstPage();
+}
+
+void SuperTableWidget::goToLastPage()
+{
+    m_model->goToLastPage();
+}
+
+void SuperTableWidget::goToPrevPage()
+{
+    m_model->goToPrevPage();
+}
+
+void SuperTableWidget::goToNextPage()
+{
+    m_model->goToNextPage();
 }
 
 // ========== JSON序列化属性接口实现 ==========
@@ -1104,7 +1376,7 @@ void SuperTableWidget::setTableStyleSheet(const QString &qss)
 }
 
 /**
- * @brief 根据列值查找匹配的行索引（转发到模型）
+ * @brief 根据列值查找匹配的行索引（转发到模型，当前页内）
  */
 QList<int> SuperTableWidget::findRowsByColumn(const QString& colKey, const QString& value) const
 {
@@ -1112,7 +1384,7 @@ QList<int> SuperTableWidget::findRowsByColumn(const QString& colKey, const QStri
 }
 
 /**
- * @brief 根据某列值查找并更新该行中其他列的数据（转发到模型）
+ * @brief 根据某列值查找并更新该行中其他列的数据（转发到模型，当前页内）
  */
 int SuperTableWidget::updateRowsByColumn(const QString& searchColKey, const QString& searchValue,
                                          const QMap<QString, QVariant>& updates)
@@ -1121,7 +1393,7 @@ int SuperTableWidget::updateRowsByColumn(const QString& searchColKey, const QStr
 }
 
 /**
- * @brief 更新指定行的某列数据（转发到模型）
+ * @brief 更新指定行的某列数据（转发到模型，当前页内）
  */
 bool SuperTableWidget::updateRowCell(int rowIndex, const QString& colKey, const QVariant& newValue)
 {

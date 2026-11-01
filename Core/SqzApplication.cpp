@@ -10,6 +10,38 @@
 #include <QDir>
 #include <algorithm>
 
+namespace {
+const char* jsonTypeName(QJsonValue::Type t)
+{
+    switch (t) {
+    case QJsonValue::Bool:   return "Bool";
+    case QJsonValue::Double: return "Number";
+    case QJsonValue::String: return "String";
+    case QJsonValue::Array:  return "Array";
+    case QJsonValue::Object: return "Object";
+    case QJsonValue::Null:   return "Null";
+    default: return "Undefined";
+    }
+}
+
+bool checkType(const QString& section, const QString& key,
+               const QJsonValue& val, QJsonValue::Type expected)
+{
+    if (val.type() == QJsonValue::Undefined) return true;
+    if (val.type() == QJsonValue::Null) {
+        logwarn << section << "." << key << " 为 null，使用默认值";
+        return false;
+    }
+    if (val.type() != expected) {
+        logwarn << section << "." << key
+                << " 类型错误，期望:" << jsonTypeName(expected)
+                << " 实际:" << jsonTypeName(val.type()) << "，使用默认值";
+        return false;
+    }
+    return true;
+}
+}
+
 namespace Sqz
 {
 
@@ -17,8 +49,11 @@ SqzApplication* SqzApplication::m_s_instance = nullptr;
 SqzApplication::SqzApplication()
 {
     m_s_instance = this;
-    if (LoadConfig()) { logerror << " 配置加载失败，终止初始化";}
-
+    if (!LoadConfig()) {
+        logerror << " 配置加载失败，终止初始化";
+        m_InitFailed = true;   // ← 标记失败
+        return;                // ← 不进入 Init
+    }
     Init();
 }
 
@@ -101,164 +136,158 @@ bool SqzApplication::LoadConfig()
     return ParseJson(doc);
 }
 
-bool SqzApplication::ParseJson(const QJsonDocument &doc)
+bool SqzApplication::parseAppMeta(const QJsonObject &root)
 {
-    QJsonObject root = doc.object();
-
-    // 修复 A1：JSON 值类型名转换（日志友好输出）
-    auto typeName = [](QJsonValue::Type t) -> const char* {
-        switch (t) {
-        case QJsonValue::Bool:   return "Bool";
-        case QJsonValue::Double: return "Number";
-        case QJsonValue::String: return "String";
-        case QJsonValue::Array:  return "Array";
-        case QJsonValue::Object: return "Object";
-        case QJsonValue::Null:    return "Null";
-        default: return "Undefined";
-        }
-    };
-
-    // 返回 true 表示"可安全用默认值读取"
-    auto checkType = [&](const QString& section, const QString& key,
-            const QJsonValue& val, QJsonValue::Type expected) -> bool {
-        if (val.type() == QJsonValue::Undefined) return true;   // 缺失，由 toXxx(default) 兜底
-        if (val.type() == QJsonValue::Null) {
-            logwarn <<  section << "." << key << " 为 null，使用默认值";
-            return false;
-        }
-        if (val.type() != expected) {
-            logwarn << section << "." << key << " 类型错误，期望:" << typeName(expected)<< " 实际:" << typeName(val.type()) << "，使用默认值";
-            return false;
-        }
-        return true;
-    };
-
-    // 解析App基础配置（Version + ThreadPrefix 唯一前缀来源）
-    QJsonObject metaObj = root["AppMeta"].toObject();
-    checkType("AppMeta", "AppName",      metaObj["AppName"],      QJsonValue::String);
-    checkType("AppMeta", "Version",      metaObj["Version"],      QJsonValue::String);
+    const QJsonObject metaObj = root["AppMeta"].toObject();
+    checkType("AppMeta", "AppName", metaObj["AppName"], QJsonValue::String);
+    checkType("AppMeta", "Version", metaObj["Version"], QJsonValue::String);
 
     m_Cfg.AppName = metaObj["AppName"].toString("");
     m_Cfg.Version = metaObj["Version"].toString("1.0.0");
 
-    // 全局设置线程局部前缀，移除pro宏依赖
-    SqzHub::SetThreadPrefix(m_Cfg.AppName);
+    if (m_Cfg.AppName.isEmpty()) {
+        logerror << "AppMeta.AppName 不能为空，终止解析";
+        return false;
+    }
 
-    // 解析后台服务
-    QJsonArray serviceArr = root["Services"].toArray();
+    SqzHub::SetThreadPrefix(m_Cfg.AppName);
+    return true;
+}
+
+bool SqzApplication::parseServices(const QJsonObject &root)
+{
+    const QJsonArray arr = root["Services"].toArray();
     m_Cfg.ServiceList.clear();
-    // A6：Services 内 ClassName 重复检测
     QSet<QString> svcNameSet;
-    for (int idx = 0; idx < serviceArr.size(); ++idx)
-    {
-        QJsonObject obj = serviceArr[idx].toObject();
+
+    for (int idx = 0; idx < arr.size(); ++idx) {
+        const QJsonObject obj = arr[idx].toObject();
         AppConfig::ServiceItem s;
-        s.ClassName = obj["ClassName"].toString();
-        s.AutoStart = obj["Auto"].toBool();
+        s.ClassName  = obj["ClassName"].toString();
+        s.AutoStart  = obj["Auto"].toBool();
         s.StartOrder = obj["Order"].toInt(99);
-        s.Async = obj["Async"].toBool(false);
-        s.Props = obj["Props"].toObject().toVariantMap();
-        //Service 字段类型校验
-        checkType("Services", "ClassName",  obj["ClassName"],  QJsonValue::String);
-        checkType("Services", "Auto",   obj["Auto"],  QJsonValue::Bool);
-        checkType("Services", "Order",  obj["Order"], QJsonValue::Double);
-        checkType("Services", "Async", obj["Async"], QJsonValue::Bool);
-        checkType("Services", "Props",       obj["Props"],      QJsonValue::Object);
+        s.Async      = obj["Async"].toBool(false);
+        s.Props      = obj["Props"].toObject().toVariantMap();
+
+        checkType("Services", "ClassName", obj["ClassName"], QJsonValue::String);
+        checkType("Services", "Auto",      obj["Auto"],      QJsonValue::Bool);
+        checkType("Services", "Order",     obj["Order"],     QJsonValue::Double);
+        checkType("Services", "Async",     obj["Async"],     QJsonValue::Bool);
+        checkType("Services", "Props",     obj["Props"],     QJsonValue::Object);
 
         if (s.ClassName.isEmpty()) {
-            logwarn << " Services[" << idx << "] 缺少 ClassName，跳过";
+            logwarn << "Services[" << idx << "] 缺少 ClassName，跳过";
             continue;
         }
-        // A6：重复 ClassName 检测
         if (svcNameSet.contains(s.ClassName)) {
-            logwarn << " Services 内 ClassName 重复:" << s.ClassName<< " | 索引:" << idx << " | 后者会覆盖前者配置";
+            logwarn << "Services ClassName 重复:" << s.ClassName
+                    << " | 索引:" << idx << " | 后者覆盖前者";
         }
         svcNameSet.insert(s.ClassName);
 
         m_Cfg.ServiceList.append(s);
     }
-    // 按启动序号升序排序
+
     std::sort(m_Cfg.ServiceList.begin(), m_Cfg.ServiceList.end(),
               [](const AppConfig::ServiceItem& a, const AppConfig::ServiceItem& b) {
         return a.StartOrder < b.StartOrder;
     });
+    return true;
+}
 
-    // 统一解析所有Widget/Quick视图
-    QJsonArray viewArr = root["Views"].toArray();
+bool SqzApplication::parseViews(const QJsonObject &root)
+{
+    const QJsonArray arr = root["Views"].toArray();
     m_Cfg.ViewList.clear();
-
-    // 跟踪 IsMain 出现次数，ParseJson 完成后做唯一性/存在性校验
-    int mainViewCount = 0;
-    // Views 内 ClassName 重复检测
     QSet<QString> viewNameSet;
 
-    for (int idx = 0; idx < viewArr.size(); ++idx)
-    {
-        QJsonObject obj = viewArr[idx].toObject();
+    for (int idx = 0; idx < arr.size(); ++idx) {
+        const QJsonObject obj = arr[idx].toObject();
         AppConfig::ViewItem v;
-        v.ViewType = obj["ViewType"].toString();
         v.ClassName = obj["ClassName"].toString();
-        v.IsMain = obj["Main"].toBool(false);
+        v.IsMain    = obj["Main"].toBool(false);
         v.AutoStart = obj["Auto"].toBool(true);
-        v.Props = obj["Props"].toObject().toVariantMap();
-        // View 字段类型校验
-        checkType("Views", "ViewType", obj["ViewType"], QJsonValue::String);
-        checkType("Views", "ClassName", obj["ClassName"], QJsonValue::String);
-        checkType("Views", "Main", obj["Main"], QJsonValue::Bool);
-        checkType("Views", "Auto", obj["Auto"], QJsonValue::Bool);
-        checkType("Views", "Props", obj["Props"], QJsonValue::Object);
+        v.Props     = obj["Props"].toObject().toVariantMap();
 
-        // ClassName 必填校验
+        checkType("Views", "ViewType",  obj["ViewType"],  QJsonValue::String);
+        checkType("Views", "ClassName", obj["ClassName"], QJsonValue::String);
+        checkType("Views", "Main",      obj["Main"],      QJsonValue::Bool);
+        checkType("Views", "Auto",      obj["Auto"],      QJsonValue::Bool);
+        checkType("Views", "Props",     obj["Props"],     QJsonValue::Object);
+
         if (v.ClassName.isEmpty()) {
-            logwarn << " Views[" << idx << "] 缺少 ClassName，跳过";
+            logwarn << "Views[" << idx << "] 缺少 ClassName，跳过";
             continue;
         }
-        // ViewType 必填校验
-        if (v.ViewType.isEmpty()) {
-            logwarn << " Views[" << idx << "] 缺少 ViewType:" << v.ClassName;
+
+        const QString typeStr = obj["ViewType"].toString();
+        if (typeStr == QLatin1String("SqzWidget")) {
+            v.Type = AppConfig::ViewType::Widget;
+        } else if (typeStr == QLatin1String("SqzQuick")) {
+            v.Type = AppConfig::ViewType::Quick;
+        } else {
+            logerror << "Views[" << idx << "] 非法 ViewType:" << typeStr
+                     << " | ClassName:" << v.ClassName
+                     << " | 合法值: SqzWidget / SqzQuick，跳过该视图";
+            continue;
         }
 
-        //重复 ClassName 检测
         if (viewNameSet.contains(v.ClassName)) {
-            logwarn << " Views 内 ClassName 重复:" << v.ClassName
+            logwarn << "Views ClassName 重复:" << v.ClassName
                     << " | 索引:" << idx;
         }
         viewNameSet.insert(v.ClassName);
 
-        //统计 IsMain=true 的视图数
-        if (v.IsMain)
-        {
-            ++mainViewCount;
-        }
-
         m_Cfg.ViewList.append(v);
     }
+    return true;
+}
 
-    if (mainViewCount > 1)
-    {
-        logwarn << " 检测到 " << mainViewCount << " 个 IsMain:true 的视图，"<< "只有最后一个会被设为主窗口，其余的关闭事件无法触发退出流程";
-    }
-    //IsMain 存在性提示（0 个主窗口：启动后无窗口可关闭，进程无法正常退出）
-    else if (mainViewCount == 0)
-    {
-        loginfo << " Views 中没有 IsMain:true 的视图";
-    }
+bool SqzApplication::validateMainView()
+{
+    int mainCount = 0;
+    for (const auto& v : m_Cfg.ViewList) if (v.IsMain) ++mainCount;
 
-    //解析结果 dump（便于启动排错，线上问题直接贴日志对比源 JSON）
-    loginfo << " 配置解析完成 - "
+    if (mainCount > 1) {
+        logerror << "检测到 " << mainCount
+                 << " 个 IsMain:true 的视图，配置非法，终止启动";
+        return false;   // ← 阶段二收紧：多 Main 直接 fail
+    }
+    if (mainCount == 0) {
+        loginfo << "Views 中没有 IsMain:true 的视图";
+    }
+    return true;
+}
+
+void SqzApplication::dumpConfig() const
+{
+    loginfo << "配置解析完成 - "
             << "App:" << m_Cfg.AppName << "/" << m_Cfg.Version
             << " | Services:" << m_Cfg.ServiceList.size()
             << " | Views:" << m_Cfg.ViewList.size();
-    for (const auto& s : m_Cfg.ServiceList)
+
+    for (const auto& s : m_Cfg.ServiceList) {
         loginfo << "   Service:" << s.ClassName
                 << " | Mode:" << (s.Async ? "async" : "sync")
                 << " | AutoStart:" << (s.AutoStart ? "on" : "off")
                 << " | Order:" << s.StartOrder;
-    for (const auto& v : m_Cfg.ViewList)
+    }
+    for (const auto& v : m_Cfg.ViewList) {
         loginfo << "   View:" << v.ClassName
-                << " | Type:" << v.ViewType
+                << " | Type:" << v.viewTypeName()
                 << " | IsMain:" << (v.IsMain ? "on" : "off")
                 << " | AutoStart:" << (v.AutoStart ? "on" : "off");
+    }
+}
+
+bool SqzApplication::ParseJson(const QJsonDocument &doc)
+{
+    const QJsonObject root = doc.object();
+    if (!parseAppMeta(root))   return false;
+    if (!parseServices(root))  return false;
+    if (!parseViews(root))     return false;
+    if (!validateMainView())   return false;
+    dumpConfig();
     return true;
 }
 
@@ -291,8 +320,8 @@ bool SqzApplication::Init()
 
 void SqzApplication::QuitApp()
 {
-    if (!qApp || m_quitting) return;
-    m_quitting = true;
+    if (!qApp) return;
+    if (m_quitting.exchange(true)) return;   // 原子 CAS，防重入
     QMetaObject::invokeMethod(qApp, [this]() {
         m_hub.CloseAll();
         SqzBus::ClearAll();
@@ -308,9 +337,7 @@ void SqzApplication::LogRegClass()
 QString SqzApplication::getViewType(const QString &className) const
 {
     for (const auto& v : m_Cfg.ViewList) {
-        if (v.ClassName == className) {
-            return v.ViewType;
-        }
+        if (v.ClassName == className) return v.viewTypeName();
     }
     return QString();
 }
@@ -318,16 +345,17 @@ QString SqzApplication::getViewType(const QString &className) const
 // ---------- 通用单例操作 ----------
 void SqzApplication::OpenView(const QString& className) {   
     for (const auto& v : m_Cfg.ViewList) {
-        if (v.ClassName == className) {
-            if (v.ViewType == "SqzWidget") {
-                m_hub.CreateWidget(className, v.Props);
-            } else if (v.ViewType == "SqzQuick") {
-                m_hub.CreateQuick(className, v.Props);   // 去掉了 v.QmlSource
-            } else {
-                logwarn << "未知 ViewType:" << v.ViewType;
-            }
-            return;
+        if (v.ClassName != className) continue;
+
+        QObject* obj = nullptr;
+        if (v.Type == AppConfig::ViewType::Widget)     obj = m_hub.CreateWidget(className, v.Props);
+        else if (v.Type == AppConfig::ViewType::Quick) obj = m_hub.CreateQuick(className, v.Props);
+
+        if (!obj) {
+            logerror << "视图创建失败:" << className
+                     << " | Type:" << v.viewTypeName();
         }
+        return;
     }
     logwarn << "未找到视图配置:" << className;
 }
@@ -345,37 +373,40 @@ void SqzApplication::RestartView(const QString& className) {
     OpenView(className);
 }
 
-bool SqzApplication::HasView(const QString& className) const {
-    return m_hub.IsExist(className);
+void SqzApplication::ShowView(const QString &className)
+{
+    m_hub.ShowObj(className);
 }
+
+void SqzApplication::HideView(const QString &className)
+{
+    m_hub.HideObj(className);
+}
+
 
 // ---------- Service专属操作 ----------
 void SqzApplication::OpenService(const QString& className) {
     QVariantMap props;
-    QVariantList args;
     bool async = false;
     bool found = false;
-
-    for (const auto& v : m_Cfg.ServiceList)
-    {
-        if (v.ClassName == className)
-        {
-            props = v.Props;
-            async = v.Async;
+    for (const auto& s : m_Cfg.ServiceList) {
+        if (s.ClassName == className) {
+            props = s.Props;
+            async = s.Async;
             found = true;
             break;
         }
     }
-
     if (!found) {
         logwarn << "未找到服务配置:" << className;
         return;
     }
 
-    if (async) {
-        m_hub.CreateObjectAsync(className, props);
-    } else {
-        m_hub.CreateObject(className, props);
+    QObject* obj = async ? m_hub.CreateObjectAsync(className, props)
+                         : m_hub.CreateObject(className, props);
+    if (!obj) {
+        logerror << "服务创建失败:" << className
+                 << " | Mode:" << (async ? "async" : "sync");
     }
 }
 
@@ -392,7 +423,13 @@ void SqzApplication::RestartService(const QString& className) {
     OpenService(className);
 }
 
-bool SqzApplication::HasService(const QString& className) const {
+void *SqzApplication::GetObject(const QString &className) const
+{
+
+    return static_cast<QObject*>(m_hub.GetObject(className));
+}
+
+bool SqzApplication::HasObject(const QString& className) const {
     return m_hub.IsExist(className);
 }
 
@@ -436,91 +473,55 @@ void SqzApplication::CreateViews()
     for (const auto& v : m_Cfg.ViewList)
     {
         QObject* viewObj = nullptr;
-
         // ========== SqzWidget 类型 ==========
-        if (v.ViewType == "SqzWidget")
-        {
-            if (!v.AutoStart){continue;}
-            
+        if (v.Type == AppConfig::ViewType::Widget) {
+            if (!v.AutoStart) continue;
             viewObj = hub.CreateWidget(v.ClassName, v.Props);
-            if (!viewObj)
-            {
-                // D1：主窗口创建失败必须中止 Init
-                if (v.IsMain)
-                {
-                    logerror << " 主窗口创建失败，中止初始化:" << v.ClassName;
+            if (!viewObj) {
+                if (v.IsMain) {
+                    logerror << "主窗口创建失败，中止初始化:" << v.ClassName;
                     m_InitFailed = true;
                     return;
                 }
-                logwarn << " 创建 Widget 失败:" << v.ClassName;
+                logwarn << "创建 Widget 失败:" << v.ClassName;
                 continue;
             }
-
-            // 主窗口处理（安装事件过滤器）
-            if (v.IsMain)
-            {
+            if (v.IsMain) {
                 QWidget* win = qobject_cast<QWidget*>(viewObj);
-                if (win)
-                {
+                if (win) {
                     win->setAttribute(Qt::WA_DeleteOnClose);
-                    connect(win,&QObject::destroyed,this,&SqzApplication::QuitApp);
-                }
-                else
-                {
-                    logerror << " IsMain 的 SqzWidget 不是 QWidget，中止:" << v.ClassName;
+                    connect(win, &QObject::destroyed, this, &SqzApplication::QuitApp);
+                } else {
+                    logerror << "IsMain 的 SqzWidget 不是 QWidget，中止:" << v.ClassName;
                     m_InitFailed = true;
                     return;
                 }
             }
         }
-
         // ========== SqzQuick 类型 ==========
-        else if (v.ViewType == "SqzQuick")
-        {
-            if (!v.AutoStart){continue;}
-
-            // 创建 Quick 视图（内部已处理 QML 路径缓存及初始化失败回滚）
-            viewObj = hub.CreateQuick(v.ClassName,v.Props);
-
-            if (!viewObj)
-            {
-                // 主窗口创建失败必须中止 Init
-                if (v.IsMain)
-                {
-                    logerror << " 主 Quick 窗口创建失败，中止初始化:" << v.ClassName;
+        else if (v.Type == AppConfig::ViewType::Quick) {
+            if (!v.AutoStart) continue;
+            viewObj = hub.CreateQuick(v.ClassName, v.Props);
+            if (!viewObj) {
+                if (v.IsMain) {
+                    logerror << "主 Quick 窗口创建失败，中止初始化:" << v.ClassName;
                     m_InitFailed = true;
                     return;
                 }
-                logwarn << " 创建 Quick 视图失败:" << v.ClassName;
+                logwarn << "创建 Quick 视图失败:" << v.ClassName;
                 continue;
             }
-
-            // 主窗口处理（连接 closing 信号）
-            if (v.IsMain)
-            {
+            if (v.IsMain) {
                 SqzQuick* quick = qobject_cast<SqzQuick*>(viewObj);
-                if (quick && quick->window())
-                {
-                    QQuickWindow* win = quick->window();
-                    connect(win, &QQuickWindow::destroyed, this, &SqzApplication::QuitApp);
-
-                }
-                else
-                {
-                    logerror << " Main 的 SqzQuick 窗口无效，中止:" << v.ClassName;
+                if (quick && quick->window()) {
+                    connect(quick->window(), &QQuickWindow::destroyed,
+                            this, &SqzApplication::QuitApp);
+                } else {
+                    logerror << "Main 的 SqzQuick 窗口无效，中止:" << v.ClassName;
                     m_InitFailed = true;
                     return;
                 }
             }
-        }
-
-        // ========== 未知类型 ==========
-        else
-        {
-            logwarn << " 未知 ViewType:" << v.ViewType
-                    << " | ClassName:" << v.ClassName
-                    << " | 跳过该视图（合法值: SqzWidget / SqzQuick）";
-            continue;
         }
     }
 }

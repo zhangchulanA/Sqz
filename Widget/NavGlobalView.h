@@ -2,8 +2,9 @@
 #define NAVGLOBALVIEW_H
 
 #include <QWidget>
+#include "SqzGlobal.h"
 
-class NavGlobalView : public QWidget
+class SQZ_FRAMEWORK_API NavGlobalView : public QWidget
 {
     Q_OBJECT
     // Qt属性系统，支持动态属性和QML绑定

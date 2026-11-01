@@ -16,6 +16,8 @@
 #include <QMargins>
 #include <SqzGlobal.h>
 
+class MenuButton;
+class MenuBar;
 // ============================ 枚举 ============================
 enum class SQZ_FRAMEWORK_API BtnState {
     Of,       // 普通（暗）
@@ -26,9 +28,12 @@ enum class SQZ_FRAMEWORK_API BtnState {
 // ============================ MenuNode ============================
 class SQZ_FRAMEWORK_API MenuNode {
 public:
+
+    using MenuCallback = std::function<void(MenuButton*)>;
+
     explicit MenuNode(const QString& text,
                       BtnState state = BtnState::Of,
-                      std::function<void()> callback = nullptr,
+                      MenuCallback callback = nullptr,          // ← 原为 std::function<void()>
                       const QList<MenuNode*>& children = {},
                       int order = -1,
                       bool isBack = false,
@@ -36,7 +41,7 @@ public:
 
     QString text;
     BtnState state;
-    std::function<void()> callback;
+    MenuCallback callback;                                      // ← 类型改变
     QList<MenuNode*> children;
     int order;
     bool isBack;
@@ -47,11 +52,23 @@ public:
 class SQZ_FRAMEWORK_API MenuButton : public QPushButton {
     Q_OBJECT
 public:
-    explicit MenuButton(MenuNode* node, QWidget* parent = nullptr);
+    // 构造函数增加 MenuBar* 参数，供便捷方法回调 MenuBar
+    explicit MenuButton(MenuNode* node, MenuBar* bar, QWidget* parent = nullptr);
     MenuNode* node() const;
 
+    // ===== 新增：回调里直接操作按钮/节点的便捷方法 =====
+    // 获取当前状态（来自节点，实时）
+    BtnState state() const;
+
+    // 设置状态：同步节点数据 + 按钮样式 + MenuBar 的 m_currentOn
+    void setNodeState(BtnState s);
+
+    // 设置文本：同步节点数据和按钮显示
+    void setNodeText(const QString& t);
+
 private:
-    MenuNode* m_node;
+    MenuNode* m_node = nullptr;
+    MenuBar*  m_bar  = nullptr;   // 新增：回指 MenuBar，用于调用其同步逻辑
 };
 
 // ============================ MenuEngine ============================
@@ -110,6 +127,7 @@ public:
     QString getStateStr(MenuButton* btn) const;            // 获取状态字符串
     BtnState getState(MenuButton* btn) const;              // 获取状态枚举
 
+    BtnState getState(const QString& text) const;               // 获取状态枚举
     // ===== 触发执行（带视觉反馈） =====
     void trigger(MenuNode* node);                          // 带视觉反馈触发节点
 

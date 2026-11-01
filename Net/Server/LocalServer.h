@@ -8,7 +8,7 @@
 namespace Net
 {
 // IPC本地服务端，管理本机进程客户端
-class NET_EXPORT LocalServer : public QObject
+class SQZ_FRAMEWORK_API LocalServer : public QObject
 {
     Q_OBJECT
 public:

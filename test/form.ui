@@ -1,21 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
- <author/>
- <comment/>
- <exportmacro/>
  <class>Form</class>
  <widget class="QWidget" name="Form">
   <property name="geometry">
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>400</width>
-    <height>300</height>
+    <width>667</width>
+    <height>469</height>
    </rect>
   </property>
   <property name="windowTitle">
    <string>Form</string>
   </property>
+  <widget class="Sqz::SuperTableWidget" name="tableView">
+   <property name="geometry">
+    <rect>
+     <x>70</x>
+     <y>30</y>
+     <width>481</width>
+     <height>381</height>
+    </rect>
+   </property>
+   <property name="styleSheet">
+    <string notr="true">QTableView{
+	background-color:blue;
+	color:white;
+	border:none;
+	selection-background-color:white;
+	selection-color:blue;
+gridline-color:transparent;
+	outline:none;
+}
+QHeaderView::section{
+	background-color:rgb(143, 89, 2);
+	color:#ffffff;
+	font-size:14px;
+	font-weight:bold;
+	padding:6px 8px;
+	border:none;
+	border-right:1px solid #445566;
+	border-bottom:1px solid #445566;
+}
+
+QTableView::item{
+	border:none;
+}
+
+QTableView::item:selected{
+	border:none;
+}
+QHeaderView::section:hover{
+		
+	
+}</string>
+   </property>
+   <property name="editTriggers">
+    <set>QAbstractItemView::NoEditTriggers</set>
+   </property>
+   <property name="showGrid">
+    <bool>false</bool>
+   </property>
+  </widget>
+  <widget class="QPushButton" name="pushButton">
+   <property name="geometry">
+    <rect>
+     <x>70</x>
+     <y>430</y>
+     <width>89</width>
+     <height>25</height>
+    </rect>
+   </property>
+   <property name="text">
+    <string>PushButton</string>
+   </property>
+  </widget>
+  <widget class="QPushButton" name="pushButton_2">
+   <property name="geometry">
+    <rect>
+     <x>220</x>
+     <y>440</y>
+     <width>89</width>
+     <height>25</height>
+    </rect>
+   </property>
+   <property name="text">
+    <string>PushButton</string>
+   </property>
+  </widget>
  </widget>
- <pixmapfunction/>
+ <customwidgets>
+  <customwidget>
+   <class>Sqz::SuperTableWidget</class>
+   <extends>QTableView</extends>
+   <header>SuperTableAll.h</header>
+  </customwidget>
+ </customwidgets>
+ <resources/>
  <connections/>
 </ui>

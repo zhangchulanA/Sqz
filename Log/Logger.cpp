@@ -18,19 +18,27 @@
 #  include <fcntl.h>
 #  include <signal.h>
 #  include <execinfo.h>
+#  include <sys/stat.h>
 #else
 #  include <io.h>
 #  include <fcntl.h>
 #  include <signal.h>
+#  include <sys/stat.h>
+#  include <windows.h>
 #endif
 
 using namespace Sqz;
 
+
+#ifdef Q_OS_WIN
+#define fsync(fd) _commit(fd)
+#else
 #define COLOR_DEBUG  "\033[34m"
 #define COLOR_INFO   "\033[32m"
 #define COLOR_WARN   "\033[33m"
 #define COLOR_ERROR  "\033[31m"
 #define COLOR_CLEAR  "\033[0m"
+#endif
 
 // ==================== 文件作用域：stderr 重定向相关 ====================
 // 为什么不放类里：这两个 fd 需要被文件内的裸函数访问，且不该暴露给外部。

@@ -24,6 +24,28 @@ public:
     virtual ~SqzService();
 
     // ========== 通用单例操作（与 SqzView 同名但后缀为 Service） ==========
+
+    //打开视图（不存在则创建，存在则激活）
+    void OpenView(const QString& className);
+
+    //关闭视图（立即销毁）
+    void CloseView(const QString& className);
+
+    //显示视图
+    void ShowView(const QString& className);
+
+    //隐藏视图
+    void HideView(const QString& className);
+
+    //延迟关闭视图（下一事件循环安全销毁）
+    void CloseViewLater(const QString& className);
+
+    //重启视图（关闭后重新打开）
+    void RestartView(const QString& className);
+
+    //检查视图是否存在
+    bool HasView(const QString& className) const;
+
     //打开服务（不存在则创建，存在则激活）
     void OpenService(const QString& className);
 

@@ -10,7 +10,7 @@ CONFIG      += warn_off
 #INCLUDEPATH += /opt/QtFluentWidgets/include/Fluent
 #LIBS += -L/opt/QtFluentWidgets/lib -lQtFluentWidgets
 
-VERSION = 1.0.3
+VERSION = 1.0.4
 DEFINES += APP_PRO_VERSION=\\\"$$VERSION\\\"
 
 CONFIG(debug,debug|release){
@@ -101,7 +101,7 @@ else: unix:!android: target.path = /opt/$${TARGET}/bin
 win32 {
 #    QMAKE_CXXFLAGS += /utf-8
     LIBS += -ldbghelp
-
+    DEFINES += SQZ_FRAMEWORK_BUILD_LIB
 }
 
 unix {
@@ -110,6 +110,13 @@ unix {
     LIBS += -lX11 -lXext -lxcb
 
     QMAKE_POST_LINK += $$PWD/MakeRun.sh $$VERSION $$PWD
+
+    QMAKE_CLEAN += \
+        $$OBJECTS_DIR/* \
+        $$MOC_DIR/* \
+        $$RCC_DIR/* \
+        $$UI_DIR/* \
+        $$OUT_PWD/SqzAppConfig.json
     # 可选：强制UTF-8
     # QMAKE_CXXFLAGS += -finput-charset=UTF-8 -fexec-charset=UTF-8
 }
@@ -138,10 +145,5 @@ DISTFILES += \
     COPIES += translators
 
 
-QMAKE_CLEAN += \
-        $$OBJECTS_DIR/* \
-        $$MOC_DIR/* \
-        $$RCC_DIR/* \
-        $$UI_DIR/* \
-        $$OUT_PWD/SqzAppConfig.json
+
 

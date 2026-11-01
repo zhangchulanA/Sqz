@@ -6,11 +6,10 @@
 #include <QObject>
 #include <QIODevice>
 #include <QByteArray>
-
 namespace Net
 {
 // 通道抽象基类，统一Tcp/Local行为
-class NET_EXPORT AbstractChannel : public QObject
+class SQZ_FRAMEWORK_API AbstractChannel : public QObject
 {
     Q_OBJECT
 public:

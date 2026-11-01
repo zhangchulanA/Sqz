@@ -5,11 +5,10 @@
 #include "NetDef.h"
 #include <QByteArray>
 #include <QList>
-
 namespace Net
 {
 // 帧编解码器，解决TCP粘包，统一协议格式
-class NET_EXPORT FrameCodec
+class SQZ_FRAMEWORK_API FrameCodec
 {
 public:
     FrameCodec() = default;

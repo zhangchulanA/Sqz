@@ -43,9 +43,6 @@ SOURCES += \
 #    $$PWD/other/Async.cpp \
     $$PWD/QHotkey/KeyManager.cpp \
     $$PWD/QHotkey/qhotkey.cpp \
-#    $$PWD/QHotkey/qhotkey_mac.cpp \
-#    $$PWD/QHotkey/qhotkey_win.cpp \
-    $$PWD/QHotkey/qhotkey_x11.cpp \
     $$PWD/other/ChainBranch.cpp \
     $$PWD/other/DataJoiner.cpp \
     $$PWD/other/Entangler.cpp \
@@ -72,6 +69,17 @@ SOURCES += \
     $$PWD/utils/TimeUtils.cpp \
     $$PWD/utils/TimerUtils.cpp \
     $$PWD/utils/UiUtils.cpp
+
+
+win32 {
+SOURCES += \
+    $$PWD/QHotkey/qhotkey_win.cpp
+}
+
+unix:!macx {
+SOURCES += \
+    $$PWD/QHotkey/qhotkey_x11.cpp
+}
 
 INCLUDEPATH +=  $$PWD/translator\
                 $$PWD/utils \

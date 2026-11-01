@@ -20,7 +20,7 @@
 namespace Net
 {
 // 对外唯一顶层入口，统一TCP/IPC、请求应答、心跳重连
-class NET_EXPORT DataTransporter : public QObject
+class SQZ_FRAMEWORK_API DataTransporter : public QObject
 {
     Q_OBJECT
 public:

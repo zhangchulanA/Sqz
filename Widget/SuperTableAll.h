@@ -29,6 +29,7 @@
  * 7. 样式自定义：支持通过QSS设置表格整体样式，兼容Qt样式体系
  * 8. 数据编辑支持：单元格可编辑，编辑后自动同步原始数据，避免数据不一致
  * 9. JSON序列化支持：通过Q_PROPERTY属性实现表格数据的JSON序列化读写，方便与QML/JS交互及数据持久化
+ * 10. 分页支持：支持设置每页行数，可跳转首页/上一页/下一页/末页/指定页，pageSize<=0 时关闭分页保持全量展示
  */
 
 // ====================== 基础数据结构 ======================
@@ -91,8 +92,8 @@ using RowColorFunc = std::function<QColor(const TableRowData&)>;
 // ====================== Model 数据模型 ======================
 /**
  * @brief 表格数据模型类
- * 继承自QAbstractTableModel，实现Qt MVC架构中的数据模型层，负责数据存储、筛选、编辑、数据交互等核心逻辑
- * 核心职责：管理原始数据和展示数据、处理筛选逻辑、提供数据读写接口、通知视图数据变更
+ * 继承自QAbstractTableModel，实现Qt MVC架构中的数据模型层，负责数据存储、筛选、分页、编辑、数据交互等核心逻辑
+ * 核心职责：管理原始数据和展示数据、处理筛选与分页逻辑、提供数据读写接口、通知视图数据变更
  */
 class SQZ_FRAMEWORK_API SuperTableModel : public QAbstractTableModel
 {
@@ -104,6 +105,26 @@ class SQZ_FRAMEWORK_API SuperTableModel : public QAbstractTableModel
      * 该属性方便与QML/JS交互，以及数据的导入导出和持久化存储
      */
     Q_PROPERTY(QJsonArray jsonData READ getJsonData WRITE setJsonData NOTIFY jsonDataChanged)
+
+    /**
+     * @brief pageSize 属性：每页行数（<=0 表示不分页）
+     */
+    Q_PROPERTY(int pageSize READ pageSize WRITE setPageSize NOTIFY pageChanged)
+
+    /**
+     * @brief currentPage 属性：当前页索引（0-based）
+     */
+    Q_PROPERTY(int currentPage READ currentPage WRITE goToPage NOTIFY pageChanged)
+
+    /**
+     * @brief pageCount 属性：总页数（只读，不分页时为1）
+     */
+    Q_PROPERTY(int pageCount READ pageCount NOTIFY pageCountChanged)
+
+    /**
+     * @brief totalRowCount 属性：筛选后的总行数（不受分页影响，只读）
+     */
+    Q_PROPERTY(int totalRowCount READ totalRowCount NOTIFY pageCountChanged)
 
 public:
     /**
@@ -134,19 +155,20 @@ public:
      * @brief 追加行数据到表格
      * @param rows 要追加的行数据列表，空列表则不处理
      * 会触发视图行插入通知，仅刷新新增行区域，性能优化
+     * 注意：分页模式下（pageSize>0）追加会触发模型重置，以保证页码与总页数正确
      */
     void appendRows(const QList<TableRowData>& rows);
 
     /**
      * @brief 获取指定行的展示数据
-     * @param idx 行索引（基于展示数据的索引，非原始数据）
+     * @param idx 行索引（基于当前页展示数据的索引，非原始数据）
      * @return 该行数据，索引越界返回空TableRowData
      */
     TableRowData getRow(int idx) const;
 
     /**
-     * @brief 获取所有展示数据行
-     * @return 展示数据列表（筛选后的结果）
+     * @brief 获取当前页所有展示数据行
+     * @return 当前页展示数据列表（筛选+分页后的结果）
      */
     QList<TableRowData> getAllRows() const;
 
@@ -154,13 +176,13 @@ public:
      * @brief 设置列筛选条件
      * @param colKey 要筛选的列名（对应TableColumnConfig的name字段）
      * @param filter 筛选关键词，大小写不敏感，模糊匹配
-     * 会触发模型重置，重新筛选数据并刷新视图
+     * 会触发模型重置，重新筛选数据并刷新视图（当前页会 clamp 到合法范围）
      */
     void setFilterText(const QString& colKey, const QString& filter);
 
     /**
      * @brief 清空筛选条件
-     * 会触发模型重置，展示所有原始数据
+     * 会触发模型重置，展示所有原始数据（当前页会 clamp 到合法范围）
      */
     void clearFilter();
 
@@ -170,6 +192,60 @@ public:
      * 设置后每行绘制时会调用该函数，返回有效颜色则使用该颜色作为行背景
      */
     void setRowColorRule(const RowColorFunc& func);
+
+    // ========================== 分页接口 ==========================
+    /**
+     * @brief 设置每页行数
+     * @param size 每页行数，<=0 表示关闭分页（恢复全量展示）
+     * 设置后会重置到第0页（若当前页仍合法则保持），并触发模型重置
+     */
+    void setPageSize(int size);
+
+    /**
+     * @brief 获取每页行数（<=0 表示不分页）
+     */
+    int pageSize() const;
+
+    /**
+     * @brief 获取当前页索引（0-based）
+     */
+    int currentPage() const;
+
+    /**
+     * @brief 获取总页数（不分页时返回1；无数据时返回1）
+     */
+    int pageCount() const;
+
+    /**
+     * @brief 获取筛选后的总行数（不受分页影响）
+     */
+    int totalRowCount() const;
+
+    /**
+     * @brief 跳转到指定页（自动 clamp 到 [0, pageCount-1]，越界无效）
+     * @param page 目标页索引（0-based）
+     */
+    void goToPage(int page);
+
+    /**
+     * @brief 跳转到首页
+     */
+    void goToFirstPage();
+
+    /**
+     * @brief 跳转到末页
+     */
+    void goToLastPage();
+
+    /**
+     * @brief 跳转到上一页（已在首页则无操作）
+     */
+    void goToPrevPage();
+
+    /**
+     * @brief 跳转到下一页（已在末页则无操作）
+     */
+    void goToNextPage();
 
     // ========================== JSON序列化接口 ==========================
     /**
@@ -191,7 +267,7 @@ public:
 
     /**
      * @brief 获取指定展示行的JSON对象表示
-     * @param rowIndex 展示数据中的行索引
+     * @param rowIndex 展示数据中的行索引（当前页内行号）
      * @return 该行数据的QJsonObject，索引越界返回空对象
      * @note 用于单行数据的快速读取，不影响整体属性
      */
@@ -207,7 +283,7 @@ public:
 
     /**
      * @brief 更新指定展示行的数据（通过JSON对象）
-     * @param rowIndex 展示数据中的行索引
+     * @param rowIndex 展示数据中的行索引（当前页内行号）
      * @param data 新的行数据JSON对象
      * @return 是否更新成功
      * @note 更新后会触发视图刷新和数据变更通知
@@ -216,25 +292,26 @@ public:
 
     // ========================== 查找和更新功能 ==========================
     /**
-     * @brief 根据指定列的值查找匹配的行索引（展示数据中的索引）
+     * @brief 根据指定列的值查找匹配的行索引（当前页内行号）
      * @param colKey 列名
      * @param value 要匹配的值
-     * @return 匹配的行索引列表（展示数据中的行号），未找到返回空列表
-     * @note 支持模糊匹配（值包含），大小写不敏感
+     * @return 匹配的行索引列表（当前页内行号），未找到返回空列表
+     * @note 支持模糊匹配（值包含），大小写不敏感；仅搜索当前页内数据
      */
     QList<int> findRowsByColumn(const QString& colKey, const QString& value) const;
 
     /**
-     * @brief 根据指定列的值精确查找匹配的行索引
+     * @brief 根据指定列的值精确查找匹配的行索引（当前页内行号）
      * @param colKey 列名
      * @param value 要精确匹配的值
-     * @return 匹配的行索引列表（展示数据中的行号），未找到返回空列表
+     * @return 匹配的行索引列表（当前页内行号），未找到返回空列表
+     * @note 仅搜索当前页内数据
      */
     QList<int> findRowsByColumnExact(const QString& colKey, const QString& value) const;
 
     /**
      * @brief 更新指定展示行中某列的数据
-     * @param rowIndex 展示数据中的行索引
+     * @param rowIndex 展示数据中的行索引（当前页内行号）
      * @param colKey 要更新的列名
      * @param newValue 新值
      * @return 是否更新成功
@@ -242,7 +319,7 @@ public:
     bool updateRowCell(int rowIndex, const QString& colKey, const QVariant& newValue);
 
     /**
-     * @brief 根据某列值查找并更新该行中其他列的数据
+     * @brief 根据某列值查找并更新该行中其他列的数据（仅当前页）
      * @param searchColKey 用于查找的列名
      * @param searchValue 查找值
      * @param updates 要更新的列名-新值映射
@@ -252,7 +329,7 @@ public:
                            const QMap<QString, QVariant>& updates);
 
     /**
-     * @brief 根据某列值精确查找并更新该行中其他列的数据
+     * @brief 根据某列值精确查找并更新该行中其他列的数据（仅当前页）
      * @param searchColKey 用于查找的列名
      * @param searchValue 查找值（精确匹配）
      * @param updates 要更新的列名-新值映射
@@ -264,7 +341,7 @@ public:
     /**
      * @brief 重写QAbstractTableModel接口：获取行数
      * @param parent 父索引（树形结构用，表格中无效）
-     * @return 展示数据的行数
+     * @return 当前页展示数据的行数（不分页时为筛选后总行数）
      */
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
 
@@ -309,7 +386,7 @@ public:
      * @param value 要设置的新值
      * @param role 数据角色（仅处理编辑角色）
      * @return 是否设置成功
-     * 编辑后会同步更新展示数据和原始数据（同索引），并触发数据变更通知
+     * 编辑后会同步更新展示数据和原始数据（通过展示索引反查），并触发数据变更通知
      */
     bool setData(const QModelIndex &index, const QVariant &value, int role = Qt::EditRole) override;
 
@@ -320,6 +397,19 @@ signals:
      * @note 用于Q_PROPERTY的NOTIFY信号，支持属性绑定
      */
     void jsonDataChanged();
+
+    /**
+     * @brief 分页状态变更信号（当前页或每页行数变化时触发）
+     * @param currentPage 当前页（0-based）
+     * @param pageCount 总页数
+     */
+    void pageChanged(int currentPage, int pageCount);
+
+    /**
+     * @brief 总页数/总行数变更信号（数据量变化、筛选、清空时触发）
+     * @param total 筛选后的总行数
+     */
+    void pageCountChanged(int total);
 
 private:
     /**
@@ -345,6 +435,21 @@ private:
     TableColumnConfig getColumnBySection(int sec) const;
 
     /**
+     * @brief 将当前页内的展示行号映射为原始数据下标
+     * @param displayRow 当前页内的展示行号（0-based）
+     * @return m_originData 的下标；越界返回 -1
+     * @note 所有对原始数据的访问统一走此函数，分页与不分页逻辑在此收敛
+     */
+    int originIndexOfDisplayRow(int displayRow) const;
+
+    /**
+     * @brief 根据 m_originData 下标获取其在 m_showIndex 中的下标（不分页意义下的展示号）
+     * @param showIdx m_showIndex 中的下标
+     * @return 原始数据下标；越界返回 -1
+     */
+    int originIndexFromShowIndex(int showIdx) const;
+
+    /**
      * @brief 将TableRowData转换为QJsonObject
      * @param row 待转换的行数据
      * @return 对应的JSON对象，键为列名，值为对应的数据
@@ -362,15 +467,22 @@ private:
      */
     TableRowData jsonToRow(const QJsonObject& json) const;
 
-    // ★ 单一存储结构：m_originData 是唯一数据源，m_showIndex 是展示索引映射
-    // 修复：移除 m_showData 副本，消除"双重存储需手动同步"的 bug 温床
-    // data()/setData()/getRow() 等全部通过 m_showIndex 间接访问 m_originData
+    /**
+     * @brief 数据量变化后，clamp 当前页并发射 pageCountChanged 信号
+     * @note 需在 endResetModel 之后调用，避免 UI 在模型重置期间访问
+     */
+    void notifyPageStateChanged();
+
+    // ★ 单一存储结构：m_originData 是唯一数据源，m_showIndex 是筛选后的展示索引映射，分页再叠加一层窗口
+    // data()/setData()/getRow() 等全部通过 originIndexOfDisplayRow() 间接访问 m_originData
     QList<TableRowData> m_originData;    // 原始数据（唯一数据源，single source of truth）
-    QList<int>           m_showIndex;     // 展示索引映射：m_showIndex[displayRow] = m_originData 下标
+    QList<int>           m_showIndex;     // 筛选后索引映射：m_showIndex[i] = m_originData 下标
     QList<TableColumnConfig> m_columns;  // 列配置列表
     QString m_filterCol;                 // 筛选列名
     QString m_filterText;                // 筛选关键词
     RowColorFunc m_rowColorFunc;         // 行背景色回调函数
+    int m_pageSize = 0;                  // 每页行数，<=0 表示不分页（保持旧行为）
+    int m_currentPage = 0;               // 当前页索引（0-based）
 };
 
 // ====================== Delegate 绘制代理 ======================
@@ -499,8 +611,8 @@ class SQZ_FRAMEWORK_API SuperTableWidget : public QTableView
     Q_PROPERTY(QJsonArray tableData READ getTableData WRITE setTableData NOTIFY tableDataChanged)
 
     /**
-     * @brief rowCount 属性：当前表格展示的行数（只读）
-     * 返回筛选后的展示数据行数，当数据变化时自动更新
+     * @brief rowCount 属性：当前表格展示的行数（只读，即当前页行数）
+     * 返回当前页展示数据行数，当数据变化时自动更新
      * @note 只读属性，用于QML绑定和外部查询
      */
     Q_PROPERTY(int rowCount READ getRowCount NOTIFY rowCountChanged)
@@ -511,6 +623,26 @@ class SQZ_FRAMEWORK_API SuperTableWidget : public QTableView
      * @note 只读属性，当选择变化时自动更新
      */
     Q_PROPERTY(QJsonArray selectedRows READ getSelectedRowsJson NOTIFY SelectionChanged)
+
+    /**
+     * @brief pageSize 属性：每页行数（<=0 表示不分页）
+     */
+    Q_PROPERTY(int pageSize READ pageSize WRITE setPageSize NOTIFY pageChanged)
+
+    /**
+     * @brief currentPage 属性：当前页索引（0-based）
+     */
+    Q_PROPERTY(int currentPage READ currentPage WRITE goToPage NOTIFY pageChanged)
+
+    /**
+     * @brief pageCount 属性：总页数（只读）
+     */
+    Q_PROPERTY(int pageCount READ pageCount NOTIFY pageCountChanged)
+
+    /**
+     * @brief totalRowCount 属性：筛选后的总行数（只读，不受分页影响）
+     */
+    Q_PROPERTY(int totalRowCount READ totalRowCount NOTIFY pageCountChanged)
 
 public:
     /**
@@ -563,17 +695,68 @@ public:
 
     /**
      * @brief 获取选中的行数据
-     * @return 选中行的展示数据列表
+     * @return 选中行的展示数据列表（当前页内）
      * 支持多行选择，返回所有选中行的数据
      */
     QList<TableRowData> getSelectedRows() const;
 
     /**
      * @brief getRow 获取某一行数据
-     * @param index 展示数据中的行索引
+     * @param index 展示数据中的行索引（当前页内行号）
      * @return 该行数据
      */
     TableRowData getRow(int index);
+
+    // ========== 分页接口 ==========
+    /**
+     * @brief 设置每页行数（<=0 关闭分页）
+     */
+    void setPageSize(int size);
+
+    /**
+     * @brief 获取每页行数（<=0 表示不分页）
+     */
+    int pageSize() const;
+
+    /**
+     * @brief 获取当前页索引（0-based）
+     */
+    int currentPage() const;
+
+    /**
+     * @brief 获取总页数
+     */
+    int pageCount() const;
+
+    /**
+     * @brief 获取筛选后的总行数（不受分页影响）
+     */
+    int totalRowCount() const;
+
+    /**
+     * @brief 跳转到指定页（自动 clamp）
+     */
+    void goToPage(int page);
+
+    /**
+     * @brief 跳转到首页
+     */
+    void goToFirstPage();
+
+    /**
+     * @brief 跳转到末页
+     */
+    void goToLastPage();
+
+    /**
+     * @brief 跳转到上一页
+     */
+    void goToPrevPage();
+
+    /**
+     * @brief 跳转到下一页
+     */
+    void goToNextPage();
 
     // ========== JSON序列化属性接口 ==========
     /**
@@ -601,8 +784,8 @@ public:
     QJsonArray getSelectedRowsJson() const;
 
     /**
-     * @brief 获取当前展示数据的行数
-     * @return 筛选后的行数
+     * @brief 获取当前展示数据的行数（当前页行数）
+     * @return 当前页行数
      * @note 对应Q_PROPERTY的READ函数（只读属性）
      */
     int getRowCount() const { return m_model->rowCount(); }
@@ -655,15 +838,15 @@ public:
 
     // ========== 查找和更新功能 ==========
     /**
-     * @brief 根据列值查找匹配的行索引（模糊匹配）
+     * @brief 根据列值查找匹配的行索引（模糊匹配，当前页内）
      * @param colKey 列名
      * @param value 要匹配的值
-     * @return 匹配的行索引列表
+     * @return 匹配的行索引列表（当前页内行号）
      */
     QList<int> findRowsByColumn(const QString& colKey, const QString& value) const;
 
     /**
-     * @brief 根据某列值查找并更新该行中其他列的数据（模糊匹配）
+     * @brief 根据某列值查找并更新该行中其他列的数据（模糊匹配，当前页内）
      * @param searchColKey 用于查找的列名
      * @param searchValue 查找值
      * @param updates 要更新的列名-新值映射
@@ -673,8 +856,8 @@ public:
                            const QMap<QString, QVariant>& updates);
 
     /**
-     * @brief 更新指定行的某列数据
-     * @param rowIndex 行索引
+     * @brief 更新指定行的某列数据（当前页内）
+     * @param rowIndex 行索引（当前页内行号）
      * @param colKey 列名
      * @param newValue 新值
      * @return 是否更新成功
@@ -691,7 +874,7 @@ signals:
 
     /**
      * @brief 行数变更信号
-     * 当表格行数（筛选后）发生变化时触发
+     * 当表格行数（当前页）发生变化时触发
      * @note 对应Q_PROPERTY的NOTIFY信号，支持属性绑定
      */
     void rowCountChanged();
@@ -704,17 +887,24 @@ signals:
     void SelectionChanged();
 
     /**
+     * @brief 分页状态变更信号（转发自模型）
+     * @param currentPage 当前页（0-based）
+     * @param pageCount 总页数
+     */
+    void pageChanged(int currentPage, int pageCount);
+
+    /**
+     * @brief 总页数/总行数变更信号（转发自模型）
+     * @param total 筛选后的总行数
+     */
+    void pageCountChanged(int total);
+
+    /**
      * @brief 单击某行时触发的信号
      * @param rowData 被单击行的完整数据
-     * @param rowIndex 被单击行的索引（展示数据中的行号）
+     * @param rowIndex 被单击行的索引（当前页内行号）
      */
     void rowClickedIndex(const TableRowData& rowData, int rowIndex);
-
-//    /**
-//     * @brief 单击某行时触发的信号（仅包含行数据）
-//     * @param rowData 被单击行的完整数据
-//     */
-//    void rowClicked(const TableRowData& rowData);
 
     /**
      * @brief 双击某行时触发的信号

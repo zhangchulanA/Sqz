@@ -21,6 +21,11 @@ protected:
     void onInit() override;
     //析构触发前执行
     void onClose() override;
+private slots:
+    void on_pushButton_clicked();
+
+    void on_pushButton_2_clicked();
+
 private:
     Ui::Form *ui;
 };

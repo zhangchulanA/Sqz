@@ -23,29 +23,34 @@ namespace Sqz
 {
 struct SQZ_FRAMEWORK_API AppConfig
 {
-    // 程序基础元信息
     QString AppName;
     QString Version;
 
-    // 后台服务条目
     struct ServiceItem
     {
         QString ClassName;
-        bool AutoStart;
-        int StartOrder;
+        bool AutoStart = false;
+        int  StartOrder = 99;
         bool Async = false;
         QVariantMap Props;
     };
     QList<ServiceItem> ServiceList;
 
-    // 统一视图条目（Widget / Quick）
+    enum class ViewType { Widget, Quick };   // ← 新增枚举
+
     struct ViewItem
     {
-        QString ViewType;  // "Widget" / "Quick"
-        QString ClassName;
-        bool IsMain;
-        bool AutoStart;
+        ViewType    Type = ViewType::Widget;   // ← 替换 QString ViewType
+        QString     ClassName;
+        bool        IsMain = false;
+        bool        AutoStart = true;
         QVariantMap Props;
+
+        // 兼容旧 API：仍能拿到字符串形式（日志/序列化用）
+        QString viewTypeName() const {
+            return Type == ViewType::Quick ? QStringLiteral("SqzQuick")
+                                           : QStringLiteral("SqzWidget");
+        }
     };
     QList<ViewItem> ViewList;
 };
@@ -84,9 +89,11 @@ public:
     //重启视图（关闭后重新打开）
     void RestartView(const QString& className);
 
-    //检查视图是否存在
-    bool HasView(const QString& className) const;
+    //显示视图
+    void ShowView(const QString& className);
 
+    //显示视图
+    void HideView(const QString& className);
 
     // ========== 通用单例操作（与 SqzView 同名但后缀为 Service） ==========
 
@@ -102,11 +109,29 @@ public:
     //重启服务（关闭后重新打开）
     void RestartService(const QString& className);
 
-    //检查服务是否存在
-    bool HasService(const QString& className) const;
+    //通过类名获取已创建的单例对象
+    void* GetObject(const QString& ClassName) const;
+
+    //带类型转换的便捷版本（T必须是QObject派生
+    template<typename T>
+    T* GetObjectAs(const QString& ClassName) const{
+        static_assert (std::is_base_of_v<QObject,T>,
+                        "GetObjectAs<T>: T必须是 QObject 派生类");
+        return qobject_cast<T*>(static_cast<QObject*>(GetObject(ClassName)));
+    };
+
+    //检查对象是否存在
+    bool HasObject(const QString& className) const;
 private:
     // 读取本地 AppConfig.json
     bool LoadConfig();
+
+    // 新增：解析拆分
+    bool parseAppMeta(const QJsonObject& root);
+    bool parseServices(const QJsonObject& root);
+    bool parseViews(const QJsonObject& root);
+    bool validateMainView();
+    void dumpConfig() const;
 
     // 解析Json文档到配置结构体
     bool ParseJson(const QJsonDocument &doc);
@@ -134,7 +159,7 @@ private:
 
     SqzHub m_hub;
 
-    bool m_quitting = false;
+    std::atomic<bool> m_quitting{false};
 };
 #define SqzApp SqzApplication::instance()
 

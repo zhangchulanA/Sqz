@@ -8,7 +8,7 @@
 namespace Net
 {
 // TCP服务端，管理多个Tcp客户端通道
-class NET_EXPORT TcpServer : public QObject
+class SQZ_FRAMEWORK_API TcpServer : public QObject
 {
     Q_OBJECT
 public:

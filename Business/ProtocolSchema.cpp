@@ -428,6 +428,11 @@ bool ProtocolSchema::loadOneField(const QJsonObject& fo, const QJsonObject& defa
     if (fo.contains("lenField") && fo.value("lenField").isString())
         lenField = fo.value("lenField").toString().trimmed();
 
+    // ---- lenFieldOffset（可选；默认0）----
+    int lenFieldOffset = 0;
+    if (fo.contains("lenFieldOffset"))
+        lenFieldOffset = fo.value("lenFieldOffset").toInt(0);
+
     // ---- defaults 继承辅助：字段自身 > defaults > fallback ----
     auto inheritStr = [&](const char* key, const QString& fallback) -> QString {
         if (fo.contains(key)) return fo.value(key).toString();
@@ -471,6 +476,10 @@ bool ProtocolSchema::loadOneField(const QJsonObject& fo, const QJsonObject& defa
         // 变长字段：bitLength/isSigned 由 addVariableField 内部固定，此处忽略
         addVariableField(name, startByte, startBit, lenField, type, endian, bitOrder,
                          factor, offset, &addErr);
+
+        if(addErr.isEmpty()){
+            m_fields.last().lenFieldOffset = lenFieldOffset;
+        }
     } else {
         // 固定字段：bitLength 必填且 1~64
         if (!fo.contains("bitLength")) {
@@ -890,9 +899,15 @@ bool ProtocolSchema::parseVariableField(const Field& f, const QByteArray& data,
     // 读取长度值并校验范围
     bool ok = false;
     qint64 lenBytes = result[f.lenField].toVariant().toLongLong(&ok);
-    if (!ok || lenBytes < 0 || lenBytes > MAX_VAR_BYTE_SIZE) {
+    if (!ok) {
         if (errorMsg) *errorMsg = QString("Invalid length for field '%1'").arg(f.name);
         result.insert(f.name, QJsonValue::Null);
+        return false;
+    }
+    lenBytes -= f.lenFieldOffset;
+    if(lenBytes < 0 || lenBytes > MAX_VAR_BYTE_SIZE){
+        if (errorMsg) *errorMsg = QString("Invalid length for field '%1'").arg(f.name);
+        result.insert(f.name,QJsonValue::Null);
         return false;
     }
 
@@ -1070,6 +1085,7 @@ for (const Field& f : sortedFields) {
         if (lenToVar.contains(f.name)) {
             QString varName = lenToVar[f.name];
             int lenBytes = varLengths.value(varName, -1);
+            lenBytes += f.lenFieldOffset;
             if (lenBytes > MAX_VAR_BYTE_SIZE) {
                 errBuf = QString("Variable length %1 exceeds max limit %2").arg(lenBytes).arg(MAX_VAR_BYTE_SIZE);
                 if (errorMsg) *errorMsg = errBuf;

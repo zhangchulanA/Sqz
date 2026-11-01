@@ -7,7 +7,7 @@
 namespace Net
 {
 // 本机进程IPC通道，支持主动连接与服务端接管两种模式
-class NET_EXPORT LocalChannel : public AbstractChannel
+class SQZ_FRAMEWORK_API LocalChannel : public AbstractChannel
 {
     Q_OBJECT
 public:

@@ -21,7 +21,17 @@ void SqzViewOps::RestartView(const QString& className) {
 }
 
 bool SqzViewOps::HasView(const QString& className) {
-    return SqzApp->HasView(className);
+    return SqzApp->HasObject(className);
+}
+
+void SqzViewOps::ShowView(const QString &className)
+{
+    SqzApp->ShowView(className);
+}
+
+void SqzViewOps::HideView(const QString &className)
+{
+    SqzApp->HideView(className);
 }
 
 

@@ -21,6 +21,15 @@ void SqzQuick::OpenView(const QString& className) {
 void SqzQuick::CloseView(const QString& className) {
     SqzViewOps::CloseView(className);
 }
+
+void SqzQuick::ShowView(const QString &className){
+    SqzViewOps::ShowView(className);
+}
+
+void SqzQuick::HideView(const QString &className) {
+    SqzViewOps::HideView(className);
+}
+
 void SqzQuick::CloseViewLater(const QString& className) {
     SqzViewOps::CloseViewLater(className);
 }
@@ -30,6 +39,28 @@ void SqzQuick::RestartView(const QString& className) {
 bool SqzQuick::HasView(const QString& className) const {
     return SqzViewOps::HasView(className);
 }
+
+
+void SqzQuick::OpenService(const QString& className) {
+    SqzApp->OpenService(className);
+}
+
+void SqzQuick::CloseService(const QString& className) {
+    SqzApp->CloseService(className);
+}
+
+void SqzQuick::CloseServiceLater(const QString& className) {
+    SqzApp->CloseServiceLater(className);
+}
+
+void SqzQuick::RestartService(const QString& className) {
+    SqzApp->RestartService(className);
+}
+
+bool SqzQuick::HasService(const QString& className) const {
+    return  SqzApp->HasObject(className);
+}
+
 
 
 bool SqzQuick::init()

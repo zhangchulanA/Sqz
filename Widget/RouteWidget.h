@@ -9,8 +9,9 @@
 #include <QGridLayout>
 #include <QButtonGroup>
 #include <QRegularExpression>
+#include "SqzGlobal.h"
 
-class RouteWidget : public QWidget
+class SQZ_FRAMEWORK_API RouteWidget : public QWidget
 {
     Q_OBJECT
 

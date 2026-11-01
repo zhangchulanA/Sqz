@@ -118,7 +118,7 @@ public:
         QString lenField;       // 变长字段依赖的长度字段名（bitLength==0时有效）
         double factor;          // 系数（默认1.0）
         double offset;          // 偏移（默认0.0）
-
+        int lenFieldOffset = 0; //变长字段修正，实际字节数 = lenField值 - lenieldOffset
         // ===== 枚举映射（字节值 <-> 字符串）=====
         // valueMap:  原始字节值 -> 字符串 的映射表
         // hasMapping: 是否启用枚举映射

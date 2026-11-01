@@ -12,6 +12,7 @@
 #include <functional>
 #include <QJsonArray>
 #include <QJsonObject>
+#include "SqzGlobal.h"
 #include "SuperTableAll.h"   // 复用 TableRowData / TableColumnConfig / TableCellType
 
 namespace Sqz {
@@ -22,7 +23,7 @@ namespace Sqz {
  * 继承自QAbstractListModel，与SuperTableModel保持完全一致的数据管理逻辑
  * 核心职责：管理原始数据和展示索引、处理筛选、提供数据读写、通知视图刷新
  */
-class SuperListModel : public QAbstractListModel
+class SQZ_FRAMEWORK_API SuperListModel : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(QJsonArray jsonData READ getJsonData WRITE setJsonData NOTIFY jsonDataChanged)

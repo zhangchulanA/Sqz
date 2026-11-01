@@ -9,11 +9,14 @@
 #include "KeyManager.h"
 #include "DBManager.h"
 #include "test/TestWindow.h"
+#include "test/MainWindow.h"
 #include "SuperListAll.h"
 #include "test/NavGlobalTest.h"
 #include "RouteWidget.h"
 #include "SERIALIZE.h"
 #include "test/TestModel.h"
+#include "KeyboardWidget.h"
+#include "test/form.h"
 using namespace Sqz;
 
 
@@ -337,8 +340,12 @@ int main(int argc, char *argv[]) {
     SqzApplication sq;
     sq.LogRegClass();
 
-    //    MainWindow win;
-    //    win.show();
+//    Form f;
+//    f.show();
+        MainWindow win;
+        win.show();
+//    KeyboardWidget r;
+//    r.show();
     //LogTest();
     //   BDTest();
     //    TestWindow window;

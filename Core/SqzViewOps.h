@@ -18,6 +18,8 @@ public:
     static void CloseViewLater(const QString& className);
     static void RestartView(const QString& className);
     static bool HasView(const QString& className);
+    static void ShowView(const QString& className);
+    static void HideView(const QString& className);
 
 };
 

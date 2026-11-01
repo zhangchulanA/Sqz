@@ -11,108 +11,93 @@ namespace Sqz {
 QString         SqzHub::s_prefix;
 QReadWriteLock  SqzHub::s_prefixLock;
 
+namespace {
+void fillDefaultDeleters(Sqz::ClassMeta& meta, std::function<void(void*)> userDeleter)
+{
+    if (userDeleter) {
+        meta.deleter          = userDeleter;
+        meta.immediateDeleter = std::move(userDeleter);
+    } else {
+        meta.deleter          = [](void* p){ static_cast<QObject*>(p)->deleteLater(); };
+        meta.immediateDeleter = [](void* p){ delete static_cast<QObject*>(p); };
+    }
+}
+}
+
+
 SqzHub::SqzHub(QObject *parent) : QObject(parent)
 {
 
 }
-
 
 SqzHub::~SqzHub()
 {
     CloseAll();
 }
 
-ClassMeta SqzHub::getMetaForClass(const QString &fullname)
+ClassMeta SqzHub::getMetaForClass(const QString &fullname) const
 {
-    if (m_noArgCreator.contains(fullname))
-        return m_noArgCreator[fullname];
-    if (m_argMeta.contains(fullname))
-        return m_argMeta[fullname];
-    if (m_qmlCreators.contains(fullname))
-        return m_qmlCreators[fullname];
-    return ClassMeta{};
+    QReadLocker locker(&GetFactoryLock());
+    return m_classTable.value(fullname, ClassMeta{});   // 未注册返回空 meta
+}
+bool SqzHub::IsAsyncService(const QString &ClassName) const
+{
+    const QString fullname = maybeAddThreadPrefix(ClassName);
+    QReadLocker locker(&GetFactoryLock());
+    return m_serviceThreads.contains(fullname);
+}
+
+void SqzHub::invokeOnClose(QObject *obj)
+{
+    if (!obj) return;
+    auto call = [obj]() {
+        if (auto* v = qobject_cast<SqzWidget*>(obj))         v->onClose();
+        else if (auto* s = qobject_cast<SqzService*>(obj))   s->onClose();
+        else if (auto* q = qobject_cast<SqzQuick*>(obj))     q->onClose();
+        else if (auto* m = qobject_cast<SqzMainWindow*>(obj)) m->onClose();
+    };
+    if (QThread::currentThread() == obj->thread()) {
+        call();                                  // 同线程：直接调用，避免死锁
+    } else {
+        QMetaObject::invokeMethod(obj, call, Qt::BlockingQueuedConnection);
+    }
 }
 
 
-void SqzHub::stopServiceThread(const QString &fullname, QThread *thread, QObject *obj)
+void SqzHub::destroyAsync(const QString &fullname, QThread *thread, QObject *obj, const ClassMeta &meta)
 {
-    if (!thread) return;
-
-    // 先让服务线程同步执行 onClose（若线程仍在跑）
-    if (thread->isRunning() && obj) {
-        if (auto* svc = qobject_cast<SqzService*>(obj)) {
-            QMetaObject::invokeMethod(svc, "onClose",
-                                      Qt::BlockingQueuedConnection);
-        } else if (auto* view = qobject_cast<SqzWidget*>(obj)) {
-            QMetaObject::invokeMethod(view, "onClose",
-                                      Qt::BlockingQueuedConnection);
-        } else if (auto* qmlView = qobject_cast<SqzQuick*>(obj)) {
-            QMetaObject::invokeMethod(qmlView, "onClose",
-                                      Qt::BlockingQueuedConnection);
-        } else if (auto* mainWin = qobject_cast<SqzMainWindow*>(obj)) {
-            QMetaObject::invokeMethod(mainWin, "onClose",
-                                      Qt::BlockingQueuedConnection);
-        }
-    }
-
-    // 停线程
-    if (thread->isRunning()) {
-        thread->quit();
-        if (!thread->wait(5000)) {
-            logwarn << "线程退出超时，强制终止：" << fullname
-                    << " | Thread:" << thread->objectName();
-            thread->terminate();
-            thread->wait(1000);
-        }
-    }
-    delete thread;}
-
-void SqzHub::shutdownAsyncObject(const QString &fullname, QThread *thread, QObject *obj, const ClassMeta &meta)
-{
+    // ---- 分支 A：无线程信息（同步对象 / 兜底） ----
     if (!thread) {
-        // 兜底：无线程信息，当同步对象处理
+        invokeOnClose(obj);
         if (obj) {
-            if (auto* s = qobject_cast<SqzService*>(obj))         s->onClose();
-            else if (auto* v = qobject_cast<SqzWidget*>(obj))     v->onClose();
-            else if (auto* q = qobject_cast<SqzQuick*>(obj))      q->onClose();
-            else if (auto* m = qobject_cast<SqzMainWindow*>(obj)) m->onClose();
+            if (meta.immediateDeleter) meta.immediateDeleter(obj);
+            else SafeDelete(obj, meta.isQObject, true);
         }
-        if (meta.immediateDeleter) meta.immediateDeleter(obj);
-        else SafeDelete(obj, meta.isQObject, true);
         return;
     }
 
-    // 线程已死：只能在主线程 delete（防御性分支）
+    // ---- 分支 B：线程已死（防御性分支，正常不会走到） ----
     if (!thread->isRunning()) {
-        if (obj) {
-            if (auto* s = qobject_cast<SqzService*>(obj))         s->onClose();
-            else if (auto* v = qobject_cast<SqzWidget*>(obj))     v->onClose();
-            else if (auto* q = qobject_cast<SqzQuick*>(obj))      q->onClose();
-            else if (auto* m = qobject_cast<SqzMainWindow*>(obj)) m->onClose();
-        }
+        invokeOnClose(obj);
         if (meta.immediateDeleter) meta.immediateDeleter(obj);
         else SafeDelete(obj, meta.isQObject, true);
         delete thread;
         return;
     }
 
-    // 线程活着：onClose 和 delete 都投递到对象所属线程执行
+    // ---- 分支 C：线程活着 ----
     if (obj) {
-        // 1) 线程内同步执行 onClose
-        QMetaObject::invokeMethod(obj, [obj]() {
-            if (auto* s = qobject_cast<SqzService*>(obj))         s->onClose();
-            else if (auto* v = qobject_cast<SqzWidget*>(obj))     v->onClose();
-            else if (auto* q = qobject_cast<SqzQuick*>(obj))      q->onClose();
-            else if (auto* m = qobject_cast<SqzMainWindow*>(obj)) m->onClose();
-        }, Qt::BlockingQueuedConnection);
+        invokeOnClose(obj);
 
-        // 2) 线程内 delete 自己（保证 QObject 在自己线程析构，线程亲和性正确）
-        QMetaObject::invokeMethod(obj, [obj]() {
-            delete obj;
-        }, Qt::BlockingQueuedConnection);
+        // 注意：obj 已经 take 出池，destroyed 回调会因 m_singlePool 不含它而空转
+        if (QThread::currentThread() == obj->thread()) {
+            delete obj;                          // 极端情况：自己在自己线程调 CloseObj
+        } else {
+            QMetaObject::invokeMethod(obj, [obj]() { delete obj; },
+            Qt::BlockingQueuedConnection);
+        }
     }
 
-    // 3) 停线程并回收
     thread->quit();
     if (!thread->wait(5000)) {
         logwarn << "线程退出超时，强制终止：" << fullname
@@ -123,76 +108,75 @@ void SqzHub::shutdownAsyncObject(const QString &fullname, QThread *thread, QObje
     delete thread;
 }
 
-bool SqzHub::IsAsyncService(const QString &ClassName) const
-{
-    const QString fullname = maybeAddThreadPrefix(ClassName);
-    QReadLocker locker(&GetFactoryLock());
-    return m_serviceThreads.contains(fullname);
-}
-
-void *SqzHub::createInternal(const QString &ClassName, std::function<bool (void *)> validator, bool isWidget, const QVariantMap &props)
+void *SqzHub::createInternal(const QString &ClassName, CreateMode mode, const QVariantMap &props)
 {
     const QString fullname = maybeAddThreadPrefix(ClassName);
 
-    // UI 对象必须主线程
-    if (isWidget && QThread::currentThread() != QCoreApplication::instance()->thread()) {
-        logwarn << "[SqzHub] 禁止子线程操作UI：" << fullname;
+    const bool isUi = (mode == CreateMode::Widget || mode == CreateMode::Quick);
+    if (isUi && QThread::currentThread() != QCoreApplication::instance()->thread()) {
+        logwarn << "禁止子线程操作UI：" << fullname;
         return nullptr;
     }
 
     void* raw = nullptr;
     ClassMeta meta;
-    // ==========================================================
-    // 阶段 1：创建锁内 —— 检查、构造、验证、写池、连接 destroyed
-    // 这一阶段必须原子，避免并发请求创建出两个单例。
-    // 锁内不调用任何用户代码（onInit/属性 setter 等），防止重入死锁。
-    // ==========================================================
+
+    // ===== 阶段 1：创建锁内 =====
     {
-        static QMutex s_createMutex;   // 文件作用域全局创建锁
+        static QMutex s_createMutex;
         QMutexLocker createLk(&s_createMutex);
 
         // 检查 1：池中已存在
         {
-            QReadLocker locker(&GetFactoryLock());
-            if (m_singlePool.contains(fullname)) {
-                void* existing = m_singlePool[fullname];
-                if (isWidget) {
-                    auto* w = static_cast<QWidget*>(existing);
-                    w->show(); w->raise(); w->activateWindow();
-                }
+            void* existing = nullptr;
+            {
+                QReadLocker locker(&GetFactoryLock());
+                auto it = m_singlePool.constFind(fullname);
+                if (it != m_singlePool.constEnd()) existing = it.value();
+            }
+            if (existing) {
+                activateObject(existing, mode);
                 return existing;
             }
         }
 
-        // 检查 2：类是否注册
+        // 检查 2：类是否注册 + 取 meta
         {
             QReadLocker locker(&GetFactoryLock());
-            if (!m_noArgCreator.contains(fullname)) {
-                logwarn << "[SqzHub] 未注册类：" << fullname;
+            auto it = m_classTable.constFind(fullname);
+            if (it == m_classTable.constEnd()) {
+                logwarn << "未注册类：" << fullname;
                 return nullptr;
             }
-            meta = m_noArgCreator[fullname];
+            meta = it.value();
+        }
+
+        // 模式与 kind 匹配
+        if (!matchMode(meta.kind, mode)) {
+            logwarn << "创建模式不匹配：" << fullname
+                    << " | kind:" << int(meta.kind) << " | mode:" << int(mode);
+            return nullptr;
         }
 
         // 构造
-        raw = meta.creator();
+        raw = meta.create();
         if (!raw) {
-            logwarn << "[SqzHub] 创建对象失败：" << fullname;
+            logwarn << "创建对象失败：" << fullname;
             return nullptr;
         }
 
         // 类型验证
-        if (!validator(raw)) {
+        if (!validateObject(raw, mode)) {
             if (meta.immediateDeleter) meta.immediateDeleter(raw);
-            else SafeDelete(raw, meta.isQObject, false);
-            logwarn << "[SqzHub] 类型转换失败：" << fullname;
+            else SafeDelete(raw, meta.isQObject, true);
+            logwarn << "类型转换失败：" << fullname;
             return nullptr;
         }
 
-        // 写池 + 连接 destroyed（destroyed 的 lambda 只做池清理，不动用户代码）
+        // 写池 + destroyed 清理
         {
             QWriteLocker locker(&GetFactoryLock());
-            m_singlePool[fullname] = raw;
+            m_singlePool.insert(fullname, raw);
             if (meta.isQObject) {
                 QObject* obj = static_cast<QObject*>(raw);
                 connect(obj, &QObject::destroyed, this, [this, fullname, raw]() {
@@ -202,30 +186,16 @@ void *SqzHub::createInternal(const QString &ClassName, std::function<bool (void 
                 });
             }
         }
-    }   // ← 创建锁在此释放
+    }
 
-    // ==========================================================
-    // 阶段 2：锁外 —— 属性注入 + onInit + UI 激活
-    // 这些步骤可能触发用户代码重入 SqzHub，绝不能在创建锁内执行。
-    // 此时对象已在池中，其他线程若并发请求会直接拿到该对象（阶段 1 检查 1 命中），
-    // 但它们可能会在 onInit 完成之前就使用对象——框架层面接受这个"快速返回"语义，
-    // 或由调用方通过信号等待 ready。
-    // ==========================================================
+    // ===== 阶段 2：锁外 =====
     if (meta.isQObject) {
         QObject* obj = static_cast<QObject*>(raw);
-
         ApplyPropsToObject(obj, props);
-
-        if (auto* v = qobject_cast<SqzWidget*>(obj))       v->onInit();
-        else if (auto* s = qobject_cast<SqzService*>(obj)) s->onInit();
-        // Quick 走 CreateQuick 分支，此处不涉及
+        dispatchInit(obj, mode);
     }
 
-    if (isWidget) {
-        auto* w = static_cast<QWidget*>(raw);
-        w->show(); w->raise(); w->activateWindow();
-    }
-
+    activateObject(raw, mode);
     return raw;
 }
 
@@ -278,179 +248,84 @@ void SqzHub::RegisterNoArg(const QString& ClassName,
                            std::function<void(void*)> Deleter,
                            bool isQObject)
 {
-    QString fullname = maybeAddThreadPrefix(ClassName);
+    const QString fullname = maybeAddThreadPrefix(ClassName);
     QWriteLocker locker(&GetFactoryLock());
-    if (m_noArgCreator.contains(fullname)) {
-        logwarn << "[SqzHub] 重复注册类：" << fullname;
+    if (m_classTable.contains(fullname)) {
+        logwarn << "重复注册类：" << fullname;
         return;
     }
-    // 非 QObject 且未提供 Deleter 时拒绝注册：
-    // void* 无法还原真实类型，delete static_cast<char*>(p) 不调用析构函数（UB），且无法销毁资源
     if (!isQObject && !Deleter) {
-        logerror << "[SqzHub] 非 QObject 类必须提供 Deleter，拒绝注册：" << fullname;
+        logerror << "非 QObject 类必须提供 Deleter，拒绝注册：" << fullname;
         return;
     }
     ClassMeta meta;
-    meta.creator = std::move(Creator);
-    meta.isQObject = isQObject;
-    if (Deleter) {
-        // 用户提供自定义 Deleter：同时作为延迟与立即销毁器
-        meta.deleter = Deleter;
-        meta.immediateDeleter = std::move(Deleter);
-    } else {
-        // QObject 默认：延迟用 deleteLater，立即用 delete
-        meta.deleter = [](void* p) { static_cast<QObject*>(p)->deleteLater(); };
-        meta.immediateDeleter = [](void* p) { delete static_cast<QObject*>(p); };
-    }
-    m_noArgCreator[fullname] = std::move(meta);
-}
+    meta.kind       = ClassMeta::Kind::NoArg;
+    meta.creator    = std::move(Creator);
+    meta.isQObject  = isQObject;
+    fillDefaultDeleters(meta, Deleter);
+    m_classTable.insert(fullname, std::move(meta));}
 
 // 注册带参类
 void SqzHub::RegisterWithArg(const QString& ClassName, CreatorWithArg Func,
                              bool isQObject,
                              std::function<void(void*)> Deleter)
 {
-    QString fullname = maybeAddThreadPrefix(ClassName);
+    const QString fullname = maybeAddThreadPrefix(ClassName);
     QWriteLocker locker(&GetFactoryLock());
-    if (m_argCreator.contains(fullname)) {
-        logwarn << "[SqzHub] 重复注册带参类：" << fullname;
+    if (m_classTable.contains(fullname)) {
+        logwarn << "重复注册带参类：" << fullname;
         return;
     }
-    // 非 QObject 带参类未提供 Deleter：无法安全销毁，拒绝注册
     if (!isQObject && !Deleter) {
-        logerror << "[SqzHub] 非 QObject 带参类必须提供 Deleter，拒绝注册：" << fullname;
+        logerror << "非 QObject 带参类必须提供 Deleter，拒绝注册：" << fullname;
         return;
     }
-    m_argCreator[fullname] = std::move(Func);
-    // 同步存入元数据表，供 CloseObj/CloseAll 销毁时查询 deleter/isQObject
     ClassMeta meta;
-    meta.isQObject = isQObject;
-    if (Deleter) {
-        meta.deleter = Deleter;
-        meta.immediateDeleter = std::move(Deleter);
-    } else {
-        meta.deleter = [](void* p) { static_cast<QObject*>(p)->deleteLater(); };
-        meta.immediateDeleter = [](void* p) { delete static_cast<QObject*>(p); };
-    }
-    m_argMeta[fullname] = std::move(meta);
+    meta.kind       = ClassMeta::Kind::WithArg;
+    meta.argCreator = std::move(Func);
+    meta.isQObject  = isQObject;
+    fillDefaultDeleters(meta, std::move(Deleter));
+    m_classTable.insert(fullname, std::move(meta));
 }
 
 void SqzHub::RegisterQuickClass(const QString &ClassName, std::function<void *()> Creator, std::function<void (void *)> Deleter)
 {
-    QString fullname = maybeAddThreadPrefix(ClassName);
+    const QString fullname = maybeAddThreadPrefix(ClassName);
     QWriteLocker locker(&GetFactoryLock());
-    if (!m_qmlCreators.contains(fullname)) {
-        ClassMeta meta;
-        meta.creator = std::move(Creator);
-        meta.isQObject = true;  // QML 窗口肯定是 QObject
-        if (Deleter) {
-            meta.deleter = Deleter;
-            meta.immediateDeleter = std::move(Deleter);
-        } else {
-            // Quick 默认用 delete（QQuickWindow 需立即释放避免窗口残留）
-            meta.deleter = [](void* p) { delete static_cast<QObject*>(p); };
-            meta.immediateDeleter = [](void* p) { delete static_cast<QObject*>(p); };
-        }
-        m_qmlCreators[fullname] = std::move(meta);
-    } else {
-        logwarn << "[SqzHub] 重复注册 QML 类：" << fullname;
+    if (m_classTable.contains(fullname)) {
+        logwarn << "重复注册 QML 类：" << fullname;
+        return;
     }
+    ClassMeta meta;
+    meta.kind      = ClassMeta::Kind::Quick;
+    meta.creator   = std::move(Creator);
+    meta.isQObject = true;
+    if (Deleter) {
+        meta.deleter          = Deleter;
+        meta.immediateDeleter = std::move(Deleter);
+    } else {
+        // Quick 默认立即 delete，避免窗口残留
+        meta.deleter          = [](void* p){ delete static_cast<QObject*>(p); };
+        meta.immediateDeleter = [](void* p){ delete static_cast<QObject*>(p); };
+    }
+    m_classTable.insert(fullname, std::move(meta));
 }
 
 // 创建窗口单例（主线程专用）
 QWidget* SqzHub::CreateWidget(const QString& ClassName, const QVariantMap &props)
 {
-    return static_cast<QWidget*>(createInternal(ClassName,
-                                                [](void* p) { return qobject_cast<QWidget*>(static_cast<QObject*>(p)) != nullptr;},
-    true,props));
+    return static_cast<QWidget*>(createInternal(ClassName, CreateMode::Widget, props));
+}
+
+QObject *SqzHub::CreateQuick(const QString &ClassName, const QVariantMap &props)
+{
+    return static_cast<QObject*>(createInternal(ClassName, CreateMode::Quick, props));
 }
 
 // 创建QObject单例
 QObject* SqzHub::CreateObject(const QString& ClassName, const QVariantMap &props)
 {
-    return static_cast<QObject*>(createInternal(ClassName,
-                                                [](void* p) { return qobject_cast<QObject*>(static_cast<QObject*>(p)) != nullptr; },
-    false,props));
-}
-
-
-QObject *SqzHub::CreateQuick(const QString &ClassName, const QVariantMap &props)
-{
-    QString fullname = maybeAddThreadPrefix(ClassName);
-    if (QThread::currentThread() != QCoreApplication::instance()->thread()) {
-        logwarn << "[SqzHub] 禁止子线程操作QML UI：" << fullname;
-        return nullptr;
-    }
-
-    // 池中已有对象：激活并返回
-    {
-        QReadLocker locker(&GetFactoryLock());
-        if (m_singlePool.contains(fullname)) {
-            QObject* obj = static_cast<QObject*>(m_singlePool[fullname]);
-            QMetaObject::invokeMethod(obj, "show");
-            QMetaObject::invokeMethod(obj, "raise");
-            QMetaObject::invokeMethod(obj, "requestActivate");
-            return obj;
-        }
-    }
-
-    // 取元数据
-    ClassMeta meta;
-    {
-        QReadLocker locker(&GetFactoryLock());
-        if (!m_qmlCreators.contains(fullname)) {
-            logwarn << "[SqzHub] 未注册 QML 类：" << fullname;
-            return nullptr;
-        }
-        meta = m_qmlCreators[fullname];
-    }
-
-    // 创建逻辑对象
-    void* raw = meta.creator();
-    if (!raw) {
-        logwarn << "[SqzHub] 创建 QML 对象失败：" << fullname;
-        return nullptr;
-    }
-
-    QObject* qmlObj = static_cast<QObject*>(raw);
-    SqzQuick* view = qobject_cast<SqzQuick*>(qmlObj);
-    if (!view) {
-        meta.immediateDeleter(raw);
-        logwarn << "[SqzHub] 类型转换失败（需要 SqzQuick）：" << fullname;
-        return nullptr;
-    }
-
-    ApplyPropsToObject(view, props);
-
-    // QML 路径完全由子类构造函数 setQmlSourcePath() 提供，这里不再设置
-    view->init();
-
-    // 入池（并发兜底）
-    QWriteLocker locker(&GetFactoryLock());
-    if (m_singlePool.contains(fullname)) {
-        if (view->window()) {
-            view->window()->show();
-            view->window()->raise();
-            view->window()->requestActivate();
-        }
-        meta.immediateDeleter(raw);
-        return static_cast<QObject*>(m_singlePool[fullname]);
-    }
-    m_singlePool[fullname] = raw;
-
-    connect(qmlObj, &QObject::destroyed, this, [this, fullname, raw]() {
-        QWriteLocker locker(&GetFactoryLock());
-        if (m_singlePool.value(fullname) == raw)
-            m_singlePool.remove(fullname);
-    });
-
-    if (view->window()) {
-        view->window()->show();
-        view->window()->raise();
-        view->window()->requestActivate();
-    }
-
-    return qmlObj;
+    return static_cast<QObject*>(createInternal(ClassName, CreateMode::Object, props));
 }
 
 QObject *SqzHub::GetQuickObject(const QString &ClassName)const
@@ -470,7 +345,7 @@ QObject *SqzHub::CreateObjectAsync(const QString &ClassName, const QVariantMap &
 
     // 主线程校验（异步创建虽然内部移线程，但对象仍在主线程构造）
     if (QThread::currentThread() != QCoreApplication::instance()->thread()) {
-        logwarn << "[SqzHub] 异步服务必须在主线程创建：" << fullname;
+        logwarn << "异步服务必须在主线程创建：" << fullname;
         return nullptr;
     }
 
@@ -486,17 +361,18 @@ QObject *SqzHub::CreateObjectAsync(const QString &ClassName, const QVariantMap &
     ClassMeta meta;
     {
         QReadLocker locker(&GetFactoryLock());
-        if (!m_noArgCreator.contains(fullname)) {
-            logwarn << "[SqzHub] 未注册类（异步）：" << fullname;
+        auto it = m_classTable.constFind(fullname);
+        if (it == m_classTable.constEnd() || it.value().kind != ClassMeta::Kind::NoArg) {
+            logwarn << "未注册类（异步）：" << fullname;
             return nullptr;
         }
-        meta = m_noArgCreator[fullname];
+        meta = it.value();
     }
 
     // 3. 主线程构造（构造期间对象仍属于主线程，可以在 setter 里访问主线程资源）
     void* raw = meta.creator();
     if (!raw) {
-        logwarn << "[SqzHub] 异步对象创建失败：" << fullname;
+        logwarn << "异步对象创建失败：" << fullname;
         return nullptr;
     }
 
@@ -504,7 +380,7 @@ QObject *SqzHub::CreateObjectAsync(const QString &ClassName, const QVariantMap &
     if (!obj) {
         if (meta.immediateDeleter) meta.immediateDeleter(raw);
         else SafeDelete(raw, meta.isQObject, true);
-        logwarn << "[SqzHub] 异步服务必须是 QObject：" << fullname;
+        logwarn << "异步服务必须是 QObject：" << fullname;
         return nullptr;
     }
 
@@ -560,7 +436,7 @@ QObject *SqzHub::CreateObjectAsync(const QString &ClassName, const QVariantMap &
         }
     });
 
-    loginfo << "[SqzHub] 异步服务已启动：" << fullname
+    loginfo << "异步服务已启动：" << fullname
             << " | Thread:" << thread->objectName();
     return obj;
 }
@@ -571,6 +447,68 @@ bool SqzHub::IsExist(const QString& ClassName) const
     QString fullname = maybeAddThreadPrefix(ClassName);
     QReadLocker locker(&GetFactoryLock());
     return m_singlePool.contains(fullname);
+}
+
+void SqzHub::ShowObj(const QString &ClassName)
+{
+    const QString fullname = maybeAddThreadPrefix(ClassName);
+
+    QReadLocker locker(&GetFactoryLock());
+    if(!m_singlePool.contains(fullname)){
+        logwarn << "实例不存在"<<fullname;
+        return;
+    }
+    QObject* obj = static_cast<QObject*>(m_singlePool[fullname]);
+
+    if(QThread::currentThread() != QCoreApplication::instance()->thread()){
+        logwarn << "禁止子线程操作UI: " <<fullname;
+        return;
+    }
+
+    if(auto* w = qobject_cast<QWidget*>(obj)){
+        w->show();
+        w->raise();
+        w->activateWindow();
+    }else if(auto* q = qobject_cast<SqzQuick*>(obj)){
+        if(QQuickWindow* win = q->window()){
+            win->show();
+            win->raise();
+            win->requestActivate();
+        }else {
+            logwarn << "SqzQuick 窗口无效: "<<fullname;
+        }
+    }else{
+        logwarn << "该类不是窗口视图，无法显示: "<<fullname;
+    }
+}
+
+void SqzHub::HideObj(const QString &ClassName)
+{
+    const QString fullname = maybeAddThreadPrefix(ClassName);
+
+    QReadLocker locker(&GetFactoryLock());
+    if(!m_singlePool.contains(fullname)){
+        logwarn << "实例不存在"<<fullname;
+        return;
+    }
+    QObject* obj = static_cast<QObject*>(m_singlePool[fullname]);
+
+    if(QThread::currentThread() != QCoreApplication::instance()->thread()){
+        logwarn << "禁止子线程操作UI: " <<fullname;
+        return;
+    }
+
+    if(auto* w = qobject_cast<QWidget*>(obj)){
+        w->hide();
+    }else if(auto* q = qobject_cast<SqzQuick*>(obj)){
+        if(QQuickWindow* win = q->window()){
+            win->hide();
+        }else {
+            logwarn << "SqzQuick 窗口无效: "<<fullname;
+        }
+    }else{
+        logwarn << "该类不是窗口视图，无法显示: "<<fullname;
+    }
 }
 
 
@@ -586,26 +524,12 @@ void SqzHub::CloseObj(const QString& ClassName)
         QWriteLocker locker(&GetFactoryLock());
         if (!m_singlePool.contains(fullname)) return;
         ptr    = m_singlePool.take(fullname);
-        meta   = getMetaForClass(fullname);
-        thread = m_serviceThreads.take(fullname);  // 同步服务为 nullptr
+        meta   = m_classTable.value(fullname);   // ← 直接查，不调 getMetaForClass
+        thread = m_serviceThreads.take(fullname);
     }
 
     QObject* obj = static_cast<QObject*>(ptr);
-
-    if (thread) {
-        // 异步：先在线程里同步执行 onClose，再停线程（stopServiceThread 内部已做）
-        stopServiceThread(fullname, thread, obj);
-    } else if (obj) {
-        // 同步：直接调用 onClose
-        if (auto* v = qobject_cast<SqzWidget*>(obj))         v->onClose();
-        else if (auto* s = qobject_cast<SqzService*>(obj))   s->onClose();
-        else if (auto* q = qobject_cast<SqzQuick*>(obj))     q->onClose();
-        else if (auto* m = qobject_cast<SqzMainWindow*>(obj)) m->onClose();
-    }
-
-    // 此时线程已退出（或本就是同步对象），直接 delete 安全
-    if (meta.immediateDeleter) meta.immediateDeleter(ptr);
-    else SafeDelete(ptr, meta.isQObject, true);
+    destroyAsync(fullname, thread, obj, meta);
 }
 
 // 延迟销毁对象
@@ -618,59 +542,49 @@ void SqzHub::CloseObjLater(const QString& ClassName)
 
 void SqzHub::DeleteTemp(const QString &ClassName, void *ptr)
 {
-    QString fullname = maybeAddThreadPrefix(ClassName);
+    const QString fullname = maybeAddThreadPrefix(ClassName);
     QReadLocker locker(&GetFactoryLock());
-    if (m_noArgCreator.contains(fullname)) {
-        auto& meta = m_noArgCreator[fullname];
-        if (meta.immediateDeleter) meta.immediateDeleter(ptr);
-        else SafeDelete(ptr, meta.isQObject);
-    } else {
-        logwarn << "[SqzHub] DeleteTemp：未注册类" << fullname;
+    auto it = m_classTable.constFind(fullname);
+    if (it == m_classTable.constEnd()) {
+        logwarn << "DeleteTemp：未注册类" << fullname;
+        return;
     }
+    const ClassMeta& meta = it.value();
+    if (meta.immediateDeleter) meta.immediateDeleter(ptr);
+    else SafeDelete(ptr, meta.isQObject);
 }
 
 // 重置对象（销毁+重建）
 void SqzHub::ResetObj(const QString& ClassName)
 {
-    QString fullname = maybeAddThreadPrefix(ClassName);
+    const QString fullname = maybeAddThreadPrefix(ClassName);
 
-    bool isWidget = false;
-    bool isQml = false;
-    bool isQObj = false;
+    CreateMode mode = CreateMode::Object;
     {
         QReadLocker locker(&GetFactoryLock());
-        if (m_singlePool.contains(fullname))
-        {
-            void* ptr = m_singlePool[fullname];
-            QObject* obj = static_cast<QObject*>(ptr);
-            if (qobject_cast<QWidget*>(obj)) {
-                isWidget = true;
-            } else if (qobject_cast<SqzQuick*>(obj)) {
-                isQml = true;   // 新增 QML 判断
-            } else if (qobject_cast<QObject*>(obj)) {
-                isQObj = true;
-            }
-        }
+        auto it = m_singlePool.constFind(fullname);
+        if (it == m_singlePool.constEnd()) return;
+        QObject* obj = static_cast<QObject*>(it.value());
+        if (qobject_cast<SqzQuick*>(obj))       mode = CreateMode::Quick;
+        else if (qobject_cast<QWidget*>(obj))   mode = CreateMode::Widget;
+        else                                    mode = CreateMode::Object;
     }
     CloseObj(fullname);
-    if (isWidget) CreateWidget(fullname);
-    else if (isQml) CreateQuick(fullname);  // 新增
-    else if (isQObj) CreateObject(fullname);
+    createInternal(fullname, mode);
 }
 
 // 创建临时对象（不入池）
 void* SqzHub::CreateTemp(const QString& ClassName)
 {
-    QString fullname = maybeAddThreadPrefix(ClassName);
-
-    //锁内仅拷贝 functor，锁外执行 creator()。
+    const QString fullname = maybeAddThreadPrefix(ClassName);
     ClassMeta meta;
     {
         QReadLocker locker(&GetFactoryLock());
-        if (!m_noArgCreator.contains(fullname)) return nullptr;
-        meta = m_noArgCreator[fullname];
+        auto it = m_classTable.constFind(fullname);
+        if (it == m_classTable.constEnd()) return nullptr;
+        meta = it.value();
     }
-    return meta.creator();
+    return meta.creator ? meta.creator() : nullptr;
 }
 
 // 安全释放裸指针
@@ -679,14 +593,16 @@ void SqzHub::SafeDelete(void* Ptr, bool isQObject, bool immediate)
     if (!Ptr) return;
     if (isQObject) {
         QObject* obj = static_cast<QObject*>(Ptr);
-        if (immediate)
-            delete obj;
-        else
-            obj->deleteLater();
-    } else {
-        // 正常销毁应通过 ClassMeta.deleter 完成；注册时已强制非 QObject 类提供 deleter
-        delete static_cast<char*>(Ptr);
+        if (immediate) delete obj;
+        else           obj->deleteLater();
+        return;
     }
+    // 非 QObject：必须通过 ClassMeta 的 deleter 释放，此处不应被调用
+    Q_ASSERT_X(false, "SqzHub::SafeDelete",
+               "non-QObject pointer reached SafeDelete; "
+               "it must be released via ClassMeta.deleter");
+    logerror << "SafeDelete 收到非 QObject 指针但无 deleter，"
+             << "拒绝释放（可能内存泄漏，请检查注册逻辑）";
 }
 
 
@@ -696,7 +612,7 @@ bool SqzHub::IsClassReg(const QString& ClassName)
     QString fullname = maybeAddThreadPrefix(ClassName);
 
     QReadLocker locker(&GetFactoryLock());
-    return m_noArgCreator.contains(fullname) || m_argCreator.contains(fullname);
+    return m_classTable.contains(fullname);
 }
 
 // 判断实例是否为窗口
@@ -733,15 +649,24 @@ int SqzHub::GetInstanceCount()
     return m_singlePool.size();
 }
 
+void *SqzHub::GetObject(const QString &ClassName) const
+{
+    const  QString fullname = maybeAddThreadPrefix(ClassName);
+    QReadLocker locker(&GetFactoryLock());
+    return m_singlePool.value(fullname,nullptr);
+}
+
 // 打印已注册类名
 void SqzHub::PrintRegClass()
 {
     QReadLocker locker(&GetFactoryLock());
-    logdebug << "===== [SqzHub] 已注册类列表 =====";
-    for (auto& key : m_noArgCreator.keys())
-        logdebug << key;
-    for (auto& key : m_qmlCreators.keys())
-        logdebug << key;
+    logdebug << "===== 已注册类列表 =====";
+    for (auto it = m_classTable.constBegin(); it != m_classTable.constEnd(); ++it) {
+        const char* kindStr = "NoArg";
+        if (it.value().kind == ClassMeta::Kind::WithArg) kindStr = "WithArg";
+        else if (it.value().kind == ClassMeta::Kind::Quick) kindStr = "Quick";
+        logdebug << it.key() << " | Kind:" << kindStr;
+    }
 }
 
 // 销毁所有单例
@@ -778,44 +703,29 @@ void SqzHub::CloseAll()
         ClassMeta meta = getMetaForClass(fullname);
         QObject* obj = static_cast<QObject*>(p);
         QThread* thread = threads.value(fullname, nullptr);
-
-        if (thread) {
-            shutdownAsyncObject(fullname, thread, obj, meta);
-        } else {
-            if (obj) {
-                if (auto* v = qobject_cast<SqzWidget*>(obj))         v->onClose();
-                else if (auto* s = qobject_cast<SqzService*>(obj))   s->onClose();
-                else if (auto* q = qobject_cast<SqzQuick*>(obj))     q->onClose();
-                else if (auto* m = qobject_cast<SqzMainWindow*>(obj)) m->onClose();
-            }
-            if (meta.immediateDeleter) meta.immediateDeleter(p);
-            else SafeDelete(p, meta.isQObject, true);
-        }
+        destroyAsync(fullname, thread, obj, meta);
     }
 }
 
 // 带参创建临时QObject
 QObject* SqzHub::CreateObjectByArg(const QString& ClassName, const QVariantList& Args)
 {
-    QString fullname = maybeAddThreadPrefix(ClassName);
+    const QString fullname = maybeAddThreadPrefix(ClassName);
 
-    //锁内仅拷贝 functor + 元数据，锁外执行创建。
-    CreatorWithArg creator;
     ClassMeta meta;
     {
         QReadLocker locker(&GetFactoryLock());
-        if (!m_argCreator.contains(fullname)) return nullptr;
-        creator = m_argCreator[fullname];
-        meta = m_argMeta.value(fullname);
+        auto it = m_classTable.constFind(fullname);
+        if (it == m_classTable.constEnd() || !it.value().isArg())
+            return nullptr;
+        meta = it.value();
     }
 
-    void* raw = creator(Args);
+    void* raw = meta.argCreator(Args);
     QObject* obj = qobject_cast<QObject*>(static_cast<QObject*>(raw));
     if (!obj) {
-        // 非 QObject 临时对象：用注册的 deleter 安全释放（避免 delete char* 的 UB）
         if (meta.immediateDeleter) meta.immediateDeleter(raw);
-        else delete static_cast<char*>(raw);
-    }
+        else logerror << "带参类创建非 QObject 且无 Deleter，拒绝：" << fullname;    }
     return obj;
 }
 
@@ -851,4 +761,70 @@ SqzHub::PrefixScope::~PrefixScope()
     QWriteLocker lk(&s_prefixLock);
     s_prefix = m_oldPrefix;
 }
+
+
+bool Sqz::SqzHub::findMeta(const QString &fullname, Sqz::ClassMeta &out) const
+{
+    QReadLocker locker(&GetFactoryLock());
+    auto it = m_classTable.constFind(fullname);
+    if (it == m_classTable.constEnd()) return false;
+    out = it.value();
+    return true;
+}
+
+bool Sqz::SqzHub::matchMode(Sqz::ClassMeta::Kind kind, Sqz::SqzHub::CreateMode mode)
+{
+    switch (mode) {
+    case CreateMode::Widget: return kind == ClassMeta::Kind::NoArg;
+    case CreateMode::Object: return kind == ClassMeta::Kind::NoArg;
+    case CreateMode::Quick:  return kind == ClassMeta::Kind::Quick;
+    }
+    return false;
+}
+
+bool Sqz::SqzHub::validateObject(void *raw, Sqz::SqzHub::CreateMode mode)
+{
+    auto* obj = qobject_cast<QObject*>(static_cast<QObject*>(raw));
+    if (!obj) return false;
+    switch (mode) {
+    case CreateMode::Widget: return qobject_cast<QWidget*>(obj) != nullptr;
+    case CreateMode::Object: return true;
+    case CreateMode::Quick:  return qobject_cast<SqzQuick*>(obj) != nullptr;
+    }
+    return false;
+}
+
+void Sqz::SqzHub::dispatchInit(QObject *obj, Sqz::SqzHub::CreateMode mode)
+{
+    if (mode == CreateMode::Quick) {
+        if (auto* q = qobject_cast<SqzQuick*>(obj)) q->init();
+        return;
+    }
+    if (auto* v = qobject_cast<SqzWidget*>(obj))       v->onInit();
+    else if (auto* s = qobject_cast<SqzService*>(obj)) s->onInit();
+}
+
+void Sqz::SqzHub::activateObject(void *raw, Sqz::SqzHub::CreateMode mode)
+{
+    if (!raw) return;
+    switch (mode) {
+    case CreateMode::Widget: {
+        auto* w = static_cast<QWidget*>(raw);
+        w->show(); w->raise(); w->activateWindow();
+        break;
+    }
+    case CreateMode::Quick: {
+        auto* q = qobject_cast<SqzQuick*>(static_cast<QObject*>(raw));
+        if (q && q->window()) {
+            q->window()->show();
+            q->window()->raise();
+            q->window()->requestActivate();
+        }
+        break;
+    }
+    case CreateMode::Object:
+        break;
+    }
+}
+
 }

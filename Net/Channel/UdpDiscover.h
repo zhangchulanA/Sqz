@@ -11,7 +11,7 @@ namespace Net
 {
 // UDP局域网设备扫描工具，仅探测，不传输业务数据
 // 支持同步阻塞扫描和异步非阻塞扫描两种模式
-class NET_EXPORT UdpDiscover : public QObject
+class SQZ_FRAMEWORK_API UdpDiscover : public QObject
 {
     Q_OBJECT
 public:

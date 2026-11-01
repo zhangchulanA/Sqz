@@ -111,147 +111,184 @@ private:
         m_root = new MenuNode("");
 
         // ---------- 一级：车内指挥 (order=0, 常亮) ----------
-        auto* InCar_Com = new MenuNode("车内指挥",BtnState::On,nullptr,
+        auto* InCar_Com = new MenuNode("车内指挥",BtnState::Of,nullptr,
         {
-                                           new MenuNode("路线设置", BtnState::Of, nullptr,{},0),
-                                           new MenuNode("偏航设置", BtnState::Of, nullptr, {},2),
-                                           new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
-                                       },0);
+                                           new MenuNode("路线设置", BtnState::Of,[=](MenuButton*bt){ bt->setNodeText("123"),bt->setNodeState(BtnState::On);}),
+                                           new MenuNode("偏航设置", BtnState::Of, [=](MenuButton*){}),
+                                           new MenuNode("", BtnState::Bk, nullptr),
+                                           new MenuNode("", BtnState::Bk, nullptr),
+                                           new MenuNode("", BtnState::Bk, nullptr),
+                                           new MenuNode("", BtnState::Bk, nullptr),
+                                           new MenuNode("", BtnState::Bk, nullptr),
+                                           new MenuNode("", BtnState::Bk, nullptr),
+                                           new MenuNode("返回", BtnState::Of, [this](MenuButton*){  },{},8,true)
+                                       });
 
         // ---------- 一级：车际指挥 (order=1, 普通) ----------
-        auto* InterVehicle_Com = new MenuNode("车际指挥",BtnState::Of,nullptr,
+        auto* InterVehicle_Com = new MenuNode("车际指挥",BtnState::Bk,nullptr,
         {
                                                   new MenuNode("文电处理", BtnState::Of, nullptr,
                                                   {
-                                                      new MenuNode("命令", BtnState::Of,nullptr,{},0),
-                                                      new MenuNode("请求", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},1),
-                                                      new MenuNode("报告", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},2),
-                                                      new MenuNode("自由文电", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{},3),
-                                                      new MenuNode("图片浏览", BtnState::Of, [](){ qDebug() << "🔧 工具E执行"; },{},5),
-                                                      new MenuNode("收件箱", BtnState::Of, [](){ qDebug() << "🔧 工具F执行"; },{},6),
-                                                      new MenuNode("发件箱", BtnState::Of, [](){ qDebug() << "🔧 工具F执行"; },{},7),
-                                                      new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                      new MenuNode("命令", BtnState::Bk,[=](MenuButton*){},{},0),
+                                                      new MenuNode("请求", BtnState::Bk, nullptr,{},1),
+                                                      new MenuNode("报告", BtnState::Bk, [=](MenuButton*){},{},2),
+                                                      new MenuNode("自由文电", BtnState::Of, [=](MenuButton*){},{},3),
+                                                      new MenuNode("图片浏览", BtnState::Of, [=](MenuButton*){},{},5),
+                                                      new MenuNode("收件箱", BtnState::Of, [=](MenuButton*){},{},6),
+                                                      new MenuNode("发件箱", BtnState::Of, [=](MenuButton*){},{},7),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                   }),
                                                   new MenuNode("情况处理", BtnState::Of, nullptr, {
                                                       new MenuNode("目标标注", BtnState::Of,nullptr,{},0),
-                                                      new MenuNode("情况管理", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},1),
-                                                      new MenuNode("图层设置", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},2),
-                                                      new MenuNode("态势清除", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{},3),
-                                                      new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                      new MenuNode("情况管理", BtnState::Of, [=](MenuButton*){},{},1),
+                                                      new MenuNode("图层设置", BtnState::Of, [=](MenuButton*){},{},2),
+                                                      new MenuNode("态势清除", BtnState::Of, [=](MenuButton*){},{},3),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                   }),
                                                   new MenuNode("技况报告", BtnState::Of, nullptr,{
-                                                      new MenuNode("技术状况", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},0),
-                                                      new MenuNode("人员统计", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},1),
-                                                      new MenuNode("弹药统计", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},2),
-                                                      new MenuNode("燃油统计", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{},3),
-                                                      new MenuNode("故障统计", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{},4),
-                                                      new MenuNode("弹量输入", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{},7),
-                                                      new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                      new MenuNode("技术状况", BtnState::Of, [=](MenuButton*){},{},0),
+                                                      new MenuNode("人员统计", BtnState::Of, [=](MenuButton*){},{},1),
+                                                      new MenuNode("弹药统计", BtnState::Of, [=](MenuButton*){},{},2),
+                                                      new MenuNode("燃油统计", BtnState::Of, [=](MenuButton*){},{},3),
+                                                      new MenuNode("故障统计", BtnState::Of, [=](MenuButton*){},{},4),
+                                                      new MenuNode("弹量输入", BtnState::Of, [=](MenuButton*){},{},7),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                   }),
                                                   new MenuNode("导航处理", BtnState::Of, nullptr, {
                                                       new MenuNode("导航线", BtnState::Of,nullptr,{},0),
-                                                      new MenuNode("定位发送", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},1),
-                                                      new MenuNode("导航管理", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},2),
-                                                      new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                      new MenuNode("定位发送", BtnState::Of, [=](MenuButton*){},{},1),
+                                                      new MenuNode("导航管理", BtnState::Of, [=](MenuButton*){},{},2),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("", BtnState::Bk, nullptr),
+                                                      new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                   }),
                                                   new MenuNode("通信配置", BtnState::Of, nullptr, {
-                                                      new MenuNode("接入方式", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},0),
-                                                      new MenuNode("时隙设置", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},1),
-                                                      new MenuNode("网络设置", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},2),
-                                                      new MenuNode("速率设置", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{},3),
-                                                      new MenuNode("网络维护", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{
-                                                          new MenuNode("节点列表", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{}),
-                                                          new MenuNode("主动退网", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{}),
-                                                          new MenuNode("主动入网", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{}),
-                                                          new MenuNode("路由查询", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{}),
-                                                          new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                      new MenuNode("接入方式", BtnState::Of, [=](MenuButton*){},{},0),
+                                                      new MenuNode("时隙设置", BtnState::Of, [=](MenuButton*){},{},1),
+                                                      new MenuNode("网络设置", BtnState::Of, [=](MenuButton*){},{},2),
+                                                      new MenuNode("速率设置", BtnState::Of, [=](MenuButton*){},{},3),
+                                                      new MenuNode("网络维护", BtnState::Of, [=](MenuButton*){},{
+                                                          new MenuNode("节点列表", BtnState::Of, [=](MenuButton*){},{}),
+                                                          new MenuNode("主动退网", BtnState::Of, [=](MenuButton*){},{}),
+                                                          new MenuNode("主动入网", BtnState::Of, [=](MenuButton*){},{}),
+                                                          new MenuNode("路由查询", BtnState::Of, [=](MenuButton*){},{}),
+                                                          new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                       },4),
-                                                      new MenuNode("指挥设置", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{
-                                                          new MenuNode("转信设置", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{}),
-                                                          new MenuNode("喇叭音量", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{}),
-                                                          new MenuNode("网际开关", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{}),
-                                                          new MenuNode("链路切换", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{}),
-                                                          new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                      new MenuNode("指挥设置", BtnState::Of, [=](MenuButton*){},{
+                                                          new MenuNode("转信设置", BtnState::Of, [=](MenuButton*){},{}),
+                                                          new MenuNode("喇叭音量", BtnState::Of, [=](MenuButton*){},{}),
+                                                          new MenuNode("网际开关", BtnState::Of, [=](MenuButton*){},{}),
+                                                          new MenuNode("链路切换", BtnState::Of, [=](MenuButton*){},{}),
+                                                          new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                       },5),
-                                                      new MenuNode("电台状态", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{},6),
-                                                      new MenuNode("高级设置", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{
-                                                          new MenuNode("时延设置", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},0),
-                                                          new MenuNode("恢复出场", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},1),
-                                                          new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                      new MenuNode("电台状态", BtnState::Of, [=](MenuButton*){},{},6),
+                                                      new MenuNode("高级设置", BtnState::Of, [=](MenuButton*){},{
+                                                          new MenuNode("时延设置", BtnState::Of, [=](MenuButton*){},{},0),
+                                                          new MenuNode("恢复出场", BtnState::Of, [=](MenuButton*){},{},1),
+                                                          new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                       },7),
-                                                      new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                      new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                   }),
                                                   new MenuNode("系统设置", BtnState::Of, nullptr, {
-                                                      new MenuNode("席位设置", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},0),
-                                                      new MenuNode("名录查看", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},2),
-                                                      new MenuNode("数据管理", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},3),
-                                                      new MenuNode("通信测试", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{},4),
-                                                      new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                      new MenuNode("席位设置", BtnState::Of, [=](MenuButton*){},{},0),
+                                                      new MenuNode("名录查看", BtnState::Of, [=](MenuButton*){},{},2),
+                                                      new MenuNode("数据管理", BtnState::Of, [=](MenuButton*){},{},3),
+                                                      new MenuNode("通信测试", BtnState::Of, [=](MenuButton*){},{},4),
+                                                      new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                   }),
-                                                  new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                  new MenuNode("", BtnState::Bk, nullptr),
+                                                  new MenuNode("", BtnState::Bk, nullptr),
+                                                  new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                               },1);
 
         // ---------- 一级：系统管理 (order=2, 普通) ----------
         auto* SystemMgnt = new MenuNode("系统管理",BtnState::Of,nullptr,
         {
-                                            new MenuNode("语言设置", BtnState::Of, [](){ qDebug() << "🔧 工具A执行"; },{},0),
-                                            new MenuNode("时区时间", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},1),
-                                            new MenuNode("屏幕除雾", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},3),
-                                            new MenuNode("屏幕亮度", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{},4),
-                                            new MenuNode("屏幕校准", BtnState::Of, [](){ qDebug() << "🔧 工具E执行"; },{},5),
-                                            new MenuNode("本机信息", BtnState::Of, [](){ qDebug() << "🔧 工具F执行"; },{},6),
-                                            new MenuNode("账户管理", BtnState::Of, [](){ qDebug() << "🔧 工具F执行"; },{},7),
-                                            new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                            new MenuNode("语言设置", BtnState::Of, [=](MenuButton*){},{},0),
+                                            new MenuNode("时区时间", BtnState::Of, [=](MenuButton*){},{},1),
+                                            new MenuNode("", BtnState::Bk, nullptr),
+                                            new MenuNode("屏幕除雾", BtnState::Of, [=](MenuButton*){},{},3),
+                                            new MenuNode("屏幕亮度", BtnState::Of, [=](MenuButton*){},{},4),
+                                            new MenuNode("屏幕校准", BtnState::Of, [=](MenuButton*){},{},5),
+                                            new MenuNode("本机信息", BtnState::Of, [=](MenuButton*){},{},6),
+                                            new MenuNode("账户管理", BtnState::Of, [=](MenuButton*){},{},7),
+                                            new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                         },2);
         // ---------- 一级：导航控制 (order=3, 普通) ----------
         auto* NavControl = new MenuNode("导航控制",BtnState::Of,nullptr,
         {
-                                            new MenuNode("归位", BtnState::Of, [](){ qDebug() << "🔧 工具A执行"; },{},0),
-                                            new MenuNode("航迹关闭", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},1),
-                                            new MenuNode("航迹清除", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},2),
-                                            new MenuNode("UTM经纬度", BtnState::Of, [](){ qDebug() << "🔧 工具D执行"; },{},3),
-                                            new MenuNode("全屏地图", BtnState::Of, [](){ qDebug() << "🔧 工具E执行"; },{},4),
-                                            new MenuNode("地图设置", BtnState::Of, [](){ qDebug() << "🔧 工具F执行"; },{
-                                                new MenuNode("投影设置", BtnState::Of, [](){ qDebug() << "🔧 工具A执行"; },{},0),
-                                                new MenuNode("类型设置", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},1),
-                                                new MenuNode("网格设置", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},2),
-                                                new MenuNode("书签管理", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},3),
-                                                new MenuNode("图层选择", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},4),
-                                                new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                            new MenuNode("归位", BtnState::Of, [=](MenuButton*){},{},0),
+                                            new MenuNode("航迹关闭", BtnState::Of, [=](MenuButton*){},{},1),
+                                            new MenuNode("航迹清除", BtnState::Of, [=](MenuButton*){},{},2),
+                                            new MenuNode("UTM经纬度", BtnState::Of, [=](MenuButton*){},{},3),
+                                            new MenuNode("全屏地图", BtnState::Of, [=](MenuButton*){},{},4),
+                                            new MenuNode("地图设置", BtnState::Of, [=](MenuButton*){},{
+                                                new MenuNode("投影设置", BtnState::Of, [=](MenuButton*){},{},0),
+                                                new MenuNode("类型设置", BtnState::Of, [=](MenuButton*){},{},1),
+                                                new MenuNode("网格设置", BtnState::Of, [=](MenuButton*){},{},2),
+                                                new MenuNode("书签管理", BtnState::Of, [=](MenuButton*){},{},3),
+                                                new MenuNode("图层选择", BtnState::Of, [=](MenuButton*){},{},4),
+                                                new MenuNode("", BtnState::Bk, nullptr),
+                                                new MenuNode("", BtnState::Bk, nullptr),
+                                                new MenuNode("", BtnState::Bk, nullptr),
+                                                new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                             },5),
-                                            new MenuNode("导航设置", BtnState::Of, [](){ qDebug() << "🔧 工具F执行"; },{},7),
-                                            new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                            new MenuNode("", BtnState::Bk, nullptr),
+                                            new MenuNode("导航设置", BtnState::Of, [=](MenuButton*){},{},7),
+                                            new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                         },3);
         // ---------- 一级：武器控制 (order=4, 普通) ----------
         auto* WeaponControl = new MenuNode("武器控制",BtnState::Of,nullptr,
         {
-                                               new MenuNode("激光单元", BtnState::Of, [](){ qDebug() << "🔧 工具A执行"; },{},2),
-                                               new MenuNode("火控状态", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},3),
-                                               new MenuNode("烟幕发射", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{
-                                                   new MenuNode("烟左1-2", BtnState::Of, [](){ qDebug() << "🔧 工具A执行"; },{},0),
-                                                   new MenuNode("烟左3-4", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},1),
-                                                   new MenuNode("烟左齐发", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},2),
-                                                   new MenuNode("烟右1-2", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},3),
-                                                   new MenuNode("烟右3-4", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},4),
-                                                   new MenuNode("烟齐发", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},5),
-                                                   new MenuNode("榴齐发", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},6),
-                                                   new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                               new MenuNode("", BtnState::Bk, nullptr),
+                                               new MenuNode("", BtnState::Bk, nullptr),
+                                               new MenuNode("激光单元", BtnState::Of, [=](MenuButton*){},{},2),
+                                               new MenuNode("火控状态", BtnState::Of, [=](MenuButton*){},{},3),
+                                               new MenuNode("", BtnState::Bk, nullptr),
+                                               new MenuNode("烟幕发射", BtnState::Of, [=](MenuButton*){},{
+                                                   new MenuNode("烟左1-2", BtnState::Of, [=](MenuButton*){},{},0),
+                                                   new MenuNode("烟左3-4", BtnState::Of, [=](MenuButton*){},{},1),
+                                                   new MenuNode("烟左齐发", BtnState::Of, [=](MenuButton*){},{},2),
+                                                   new MenuNode("烟右1-2", BtnState::Of, [=](MenuButton*){},{},3),
+                                                   new MenuNode("烟右3-4", BtnState::Of, [=](MenuButton*){},{},4),
+                                                   new MenuNode("烟齐发", BtnState::Of, [=](MenuButton*){},{},5),
+                                                   new MenuNode("榴齐发", BtnState::Of, [=](MenuButton*){},{},6),
+                                                   new MenuNode("", BtnState::Bk, nullptr),
+                                                   new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                },5),
-                                               new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                               new MenuNode("", BtnState::Bk, nullptr),
+                                               new MenuNode("", BtnState::Bk, nullptr),
+                                               new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                            },4);
         // ---------- 一级：电气控制 (order=5, 普通) ----------
         auto* ElectricalControl = new MenuNode("电气控制",BtnState::Of,nullptr,
         {
-                                                   new MenuNode("故障列表", BtnState::Of, [](){ qDebug() << "🔧 工具A执行"; },{},0),
-                                                   new MenuNode("节点状态", BtnState::Of, [](){ qDebug() << "🔧 工具B执行"; },{},1),
-                                                   new MenuNode("风扇状态", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},2),
-                                                   new MenuNode("三防状态", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},3),
-                                                   new MenuNode("灭火状态", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},4),
-                                                   new MenuNode("信息展示", BtnState::Of, [](){ qDebug() << "🔧 工具C执行"; },{},7),
-                                                   new MenuNode("返回", BtnState::Of, [](){ qDebug() << "返回"; },{},8,true)
+                                                   new MenuNode("故障列表", BtnState::Of, [=](MenuButton*){},{},0),
+                                                   new MenuNode("节点状态", BtnState::Of, [=](MenuButton*){},{},1),
+                                                   new MenuNode("风扇状态", BtnState::Of, [=](MenuButton*){},{},2),
+                                                   new MenuNode("三防状态", BtnState::Of, [=](MenuButton*){},{},3),
+                                                   new MenuNode("灭火状态", BtnState::Of, [=](MenuButton*){},{},4),
+                                                   new MenuNode("", BtnState::Bk, nullptr),
+                                                   new MenuNode("", BtnState::Bk, nullptr),
+                                                   new MenuNode("信息展示", BtnState::Of, [=](MenuButton*){},{},7),
+                                                   new MenuNode("返回", BtnState::Of, [=](MenuButton*){qDebug() << "返回";},{},8,true)
                                                },5);
+        // ---------- 一级：填充 (order=6/7/8, 普通) ----------
+        auto* menu6 = new MenuNode("",BtnState::Bk,[=](MenuButton*){},{},6);
+        auto* menu7 = new MenuNode("",BtnState::Bk,nullptr,{},7);
+        auto* menu8 = new MenuNode("",BtnState::Bk,nullptr,{},8);
 
-        m_root->children = {InCar_Com, InterVehicle_Com, SystemMgnt,NavControl,WeaponControl,ElectricalControl};
+        m_root->children = {InCar_Com, InterVehicle_Com, SystemMgnt,NavControl,WeaponControl,ElectricalControl,menu6,menu7,menu8};
     }
 
     // ===== 创建控制面板 =====

@@ -10,7 +10,7 @@ namespace Net
 class DataTransporter;
 
 // 链式请求临时构造器，流式配置参数与回调
-class NET_EXPORT RequestBuilder
+class SQZ_FRAMEWORK_API RequestBuilder
 {
 public:
     RequestBuilder(DataTransporter& trans, QByteArray data);

@@ -3,7 +3,7 @@
 
 #include <QString>
 #include <QByteArray>
-
+#include "SqzGlobal.h"
 
 namespace Net
 {

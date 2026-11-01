@@ -28,7 +28,7 @@ struct ReqContext
 };
 
 // 请求池管理器：维护序列号、超时、周期、回调分发
-class NET_EXPORT RequestManager : public QObject
+class SQZ_FRAMEWORK_API RequestManager : public QObject
 {
     Q_OBJECT
 public:

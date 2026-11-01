@@ -1,6 +1,7 @@
 HEADERS += \
     $$PWD/CustomSearchBox.h \
     $$PWD/FramelessWidget.h \
+    $$PWD/KeyboardWidget.h \
     $$PWD/MenuBar.h \
     $$PWD/MsgBox.h \
     $$PWD/NavGlobalView.h \
@@ -14,6 +15,7 @@ HEADERS += \
 SOURCES += \
     $$PWD/CustomSearchBox.cpp \
     $$PWD/FramelessWidget.cpp \
+    $$PWD/KeyboardWidget.cpp \
     $$PWD/MenuBar.cpp \
     $$PWD/MsgBox.cpp \
     $$PWD/NavGlobalView.cpp \

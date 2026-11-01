@@ -22,18 +22,32 @@ inline QReadWriteLock& GetFactoryLock()
     static QReadWriteLock factoryLock;
     return factoryLock;
 }
+//带参构造函数类型：接收 QVariantList 参数
+using CreatorWithArg = std::function<void*(const QVariantList& args)>;
 
 //类元数据：存储创建/销毁函数及类型信息
 struct SQZ_FRAMEWORK_API ClassMeta
 {
-    std::function<void*()> creator;                   // 创建函数
-    std::function<void(void* ptr)> deleter;            // 延迟销毁（deleteLater），用于 CloseObjLater
-    std::function<void(void* ptr)> immediateDeleter;  // 立即销毁（delete），用于 CloseObj/CloseAll/~SqzHub
-    bool isQObject = true;                            // 是否为 QObject 派生类
-};
+    enum class Kind { NoArg, WithArg, Quick };
 
-//带参构造函数类型：接收 QVariantList 参数
-using CreatorWithArg = std::function<void*(const QVariantList& args)>;
+    Kind kind = Kind::NoArg;
+
+    std::function<void*()>                creator;           // NoArg / Quick 用
+    CreatorWithArg                        argCreator;        // WithArg 用
+
+    std::function<void(void*)>            deleter;           // 延迟销毁（deleteLater）
+    std::function<void(void*)>            immediateDeleter;  // 立即销毁（delete）
+
+    bool isQObject = true;
+
+    bool isQuick() const   { return kind == Kind::Quick; }
+    bool isArg()   const   { return kind == Kind::WithArg; }
+    // 统一入口：无参/带参都能创建一个裸指针
+    void* create(const QVariantList& args = {}) const {
+        if (isArg()) return argCreator ? argCreator(args) : nullptr;
+        return creator ? creator() : nullptr;
+    }};
+
 
 /**
  * @brief 通用单例工厂，通过类名字符串创建/管理 QWidget、QObject、QML 对象。
@@ -64,12 +78,6 @@ private:
     static QString maybeAddThreadPrefix(const QString& className);
 
 public:
-    // 单例入口
-    //    static SqzHub& Instance() {
-    //        static SqzHub factoryInstance;
-    //        return factoryInstance;
-    //    }
-
     // =============================== 注册接口 =====================================
     //注册无参构造类
     void RegisterNoArg(const QString& ClassName,
@@ -93,12 +101,10 @@ public:
 
     //创建/获取 QWidget 单例（主线程）
     QWidget* CreateWidget(const QString& ClassName,const QVariantMap& props = {});
-
+    // 创建/获取 QML Quick 窗口单例（主线程）
+    QObject* CreateQuick(const QString& ClassName, const QVariantMap& props = {});
     //创建/获取 QObject 单例
     QObject* CreateObject(const QString& ClassName,const QVariantMap& props = {});
-
-    //创建/获取 QML Quick 窗口单例（主线程）
-    QObject* CreateQuick(const QString& ClassName, const QVariantMap& props = {});
 
     //创建异步对象
     QObject* CreateObjectAsync(const QString& ClassName, const QVariantMap& props);
@@ -107,6 +113,12 @@ public:
 
     //判断单例是否已存在
     bool IsExist(const QString& ClassName) const;
+
+    //显示单例
+    void ShowObj(const QString& ClassName);
+
+    //隐藏单例
+    void HideObj(const QString& ClassName);
 
     //立即销毁单例
     void CloseObj(const QString& ClassName);
@@ -140,6 +152,17 @@ public:
     //获取当前实例总数
     int GetInstanceCount();
 
+    //通过类名获取已创建的单例对象
+    void* GetObject(const QString& ClassName) const;
+
+    //带类型转换的便捷版本（T必须是QObject派生
+    template<typename T>
+    T* GetObjectAs(const QString& ClassName) const{
+        static_assert (std::is_base_of_v<QObject,T>,
+                "GetObjectAs<T>: T必须是 QObject 派生类");
+        return qobject_cast<T*>(static_cast<QObject*>(GetObject(ClassName)));
+    };
+
     //打印所有已注册类名（调试）
     void PrintRegClass();
 
@@ -156,13 +179,14 @@ public:
 
 
 private:
+
+    //统一创建入口
+    enum class CreateMode { Widget, Object, Quick };
     //安全释放裸指针（静态）
     static void SafeDelete(void* Ptr, bool isQObject = false, bool immediate = false);
 
     //内部创建核心函数
-    void* createInternal(const QString& ClassName,
-                         std::function<bool(void*)> validator,
-                         bool isWidget,const QVariantMap& props = {});
+    void* createInternal(const QString& ClassName,CreateMode mode,const QVariantMap& props={});
 
     //辅助函数 给对象应用属性
     static void ApplyPropsToObject(QObject* obj,const QVariantMap& props);
@@ -171,24 +195,28 @@ private:
     QObject* GetQuickObject(const QString& ClassName) const;
 
     //获取类的元数据
-    ClassMeta getMetaForClass(const QString& fullname);
+    ClassMeta getMetaForClass(const QString& fullname) const;
 
-    // 内部工具：在指定线程执行一段代码（异步创建/销毁统一复用）
-    void stopServiceThread(const QString& fullname, QThread* thread, QObject* obj);
-    // 异步对象的线程内销毁（onClose + delete 都在对象所属线程执行
-    void shutdownAsyncObject(const QString& fullname, QThread* thread,QObject* obj, const ClassMeta& meta);
     bool IsAsyncService(const QString& ClassName) const;
+    // 安全派发 onClose：同线程直接调，跨线程用 BlockingQueuedConnection
+    void invokeOnClose(QObject* obj);
+    // 统一的异步对象销毁：onClose 派发 + 对象回收 + 线程回收
+    void destroyAsync(const QString& fullname,QThread* thread, QObject* obj,const ClassMeta& meta);
+
+    //查表辅助
+    bool findMeta(const QString& fullname, ClassMeta& out) const;
+
+    //抽出的辅助
+    static bool matchMode(ClassMeta::Kind kind, CreateMode mode);
+    static bool validateObject(void* raw, CreateMode mode);
+    void dispatchInit(QObject* obj, CreateMode mode);
+    void activateObject(void* raw, CreateMode mode);
 
 private:
-    //    std::unique_ptr<QQmlApplicationEngine> m_qmlEngine;  //   QML 引擎
     std::unique_ptr<QQmlEngine> m_qmlEngine;
-    QHash<QString, ClassMeta>      m_noArgCreator;   //   无参构造器表
-    QHash<QString, CreatorWithArg> m_argCreator;     //   带参构造器表
-    QHash<QString, ClassMeta>      m_argMeta;         //   带参类元数据表（销毁时查 deleter/isQObject）
-    QHash<QString, void*>          m_singlePool;     //   单例对象池
-    QHash<QString, ClassMeta>      m_qmlCreators;     //   Quick 类构造器表
-    // 每个类的异步线程
-    QHash<QString, QThread*> m_serviceThreads;
+    QHash<QString, void*>          m_singlePool;   //   单例对象池
+    QHash<QString, ClassMeta> m_classTable;         // 唯一注册表
+    QHash<QString, QThread*> m_serviceThreads;   // 每个类的异步线程
 };
 
 }

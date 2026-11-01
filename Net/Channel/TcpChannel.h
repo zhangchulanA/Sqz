@@ -7,7 +7,7 @@
 namespace Net
 {
 // 局域网TCP点对点通道，支持主动连接与服务端接管两种模式
-class NET_EXPORT TcpChannel : public AbstractChannel
+class SQZ_FRAMEWORK_API TcpChannel : public AbstractChannel
 {
     Q_OBJECT
 public:
