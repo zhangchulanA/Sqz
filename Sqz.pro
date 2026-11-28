@@ -1,5 +1,5 @@
 
-QT       += core gui x11extras
+QT       += core gui x11extras xml
 #QT       += core gui network sql xml concurrent qml quick quickwidgets svg
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
@@ -70,23 +70,25 @@ include(Global/Global.pri)
 include(Protocol/Protocol.pri)
 
 SOURCES += \
-    test/MainWindow.cpp \
+    test/MenuBarTest.cpp \
     test/NavGlobalTest.cpp \
     test/SqzQuickTest.cpp \
     test/SqzServiceTest.cpp \
     test/SqzTest.cpp \
     test/TestModel.cpp \
     main.cpp \
+    test/TreeWidgetTest.cpp \
     test/form.cpp
 
 HEADERS += \
-    test/MainWindow.h \
+    test/MenuBarTest.h \
     test/NavGlobalTest.h \
     test/SqzQuickTest.h \
     test/SqzServiceTest.h \
     test/SqzTest.h \
     test/TestModel.h \
     test/TestWindow.h \
+    test/TreeWidgetTest.h \
     test/form.h
 
 FORMS += \

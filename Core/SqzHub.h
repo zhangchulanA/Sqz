@@ -22,32 +22,28 @@ inline QReadWriteLock& GetFactoryLock()
     static QReadWriteLock factoryLock;
     return factoryLock;
 }
+
 //带参构造函数类型：接收 QVariantList 参数
 using CreatorWithArg = std::function<void*(const QVariantList& args)>;
 
 //类元数据：存储创建/销毁函数及类型信息
 struct SQZ_FRAMEWORK_API ClassMeta
 {
-    enum class Kind { NoArg, WithArg, Quick };
-
+    enum class Kind { NoArg, WithArg, Quick};
     Kind kind = Kind::NoArg;
-
     std::function<void*()>                creator;           // NoArg / Quick 用
     CreatorWithArg                        argCreator;        // WithArg 用
-
     std::function<void(void*)>            deleter;           // 延迟销毁（deleteLater）
     std::function<void(void*)>            immediateDeleter;  // 立即销毁（delete）
-
     bool isQObject = true;
-
     bool isQuick() const   { return kind == Kind::Quick; }
     bool isArg()   const   { return kind == Kind::WithArg; }
     // 统一入口：无参/带参都能创建一个裸指针
     void* create(const QVariantList& args = {}) const {
         if (isArg()) return argCreator ? argCreator(args) : nullptr;
         return creator ? creator() : nullptr;
-    }};
-
+    }
+};
 
 /**
  * @brief 通用单例工厂，通过类名字符串创建/管理 QWidget、QObject、QML 对象。
@@ -101,8 +97,10 @@ public:
 
     //创建/获取 QWidget 单例（主线程）
     QWidget* CreateWidget(const QString& ClassName,const QVariantMap& props = {});
+
     // 创建/获取 QML Quick 窗口单例（主线程）
     QObject* CreateQuick(const QString& ClassName, const QVariantMap& props = {});
+
     //创建/获取 QObject 单例
     QObject* CreateObject(const QString& ClassName,const QVariantMap& props = {});
 
@@ -135,7 +133,7 @@ public:
     //创建临时对象（不入池，需手动释放）
     void* CreateTemp(const QString& ClassName);
 
-    // ============================== 工具 =================================
+    //============================== 工具 =================================
 
     //检查类是否已注册
     bool IsClassReg(const QString& ClassName);
@@ -163,10 +161,10 @@ public:
         return qobject_cast<T*>(static_cast<QObject*>(GetObject(ClassName)));
     };
 
+    // ========================= 批量操作 =========================
+
     //打印所有已注册类名（调试）
     void PrintRegClass();
-
-    // ========================= 批量操作 =========================
 
     //销毁所有单例
     void CloseAll();
@@ -176,7 +174,6 @@ public:
 
     //获取 QML 引擎指针
     QQmlEngine* qmlEngine();
-
 
 private:
 
@@ -214,9 +211,9 @@ private:
 
 private:
     std::unique_ptr<QQmlEngine> m_qmlEngine;
-    QHash<QString, void*>          m_singlePool;   //   单例对象池
-    QHash<QString, ClassMeta> m_classTable;         // 唯一注册表
-    QHash<QString, QThread*> m_serviceThreads;   // 每个类的异步线程
+    QHash<QString, void*>       m_singlePool;           // 单例对象池
+    QHash<QString, ClassMeta>   m_classTable;           // 唯一注册表
+    QHash<QString, QThread*>    m_serviceThreads;       // 每个类的异步线程
 };
 
 }

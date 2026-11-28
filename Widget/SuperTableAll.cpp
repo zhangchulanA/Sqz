@@ -1409,7 +1409,16 @@ bool SuperTableWidget::updateRowCell(int rowIndex, const QString& colKey, const 
 void SuperTableWidget::selectionChanged(const QItemSelection &selected, const QItemSelection &deselected)
 {
     QTableView::selectionChanged(selected, deselected);
-    emit SelectionChanged();
+
+    auto selRows = selectionModel()->selectedRows();
+    if(selRows.isEmpty())
+        return;
+
+    QModelIndex idx = selRows.first();
+    int row = idx.row();
+    TableRowData rowData = getRow(row);
+
+    emit SelectionChanged(rowData);
 }
 
 /**

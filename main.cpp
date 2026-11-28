@@ -2,6 +2,7 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QJsonDocument>
+#include <TreeWidget.h>
 #include "ProtocolSchema.h"
 #include "SqzApplication.h"
 #include "MenuBar.h"
@@ -9,7 +10,7 @@
 #include "KeyManager.h"
 #include "DBManager.h"
 #include "test/TestWindow.h"
-#include "test/MainWindow.h"
+#include "test/MenuBarTest.h"
 #include "SuperListAll.h"
 #include "test/NavGlobalTest.h"
 #include "RouteWidget.h"
@@ -17,6 +18,7 @@
 #include "test/TestModel.h"
 #include "KeyboardWidget.h"
 #include "test/form.h"
+#include "test/TreeWidgetTest.h"
 using namespace Sqz;
 
 
@@ -312,38 +314,28 @@ void SuperListAllTest()
 }
 
 
-// ============================================================
-// 打印工具
-// ============================================================
-static void printUser(const QString& tag, const UserModel& u)
-{
-    qDebug().noquote() << QString("[%1] id=%2 name=%3 city=%4 number=%5")
-                          .arg(tag)
-                          .arg(u.id())
-                          .arg(u.name())
-                          .arg(u.address().city())
-                          .arg(u.address().number());
-}
-
-static void printJson(const QString& tag, const UserModel& u)
-{
-    QJsonDocument doc(u.toJson());
-    qDebug().noquote() << QString("[%1] toJson = %2")
-                          .arg(tag)
-                          .arg(QString::fromUtf8(doc.toJson(QJsonDocument::Compact)));
-}
-
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
 
     Logger::instance().init("./log","log_",true,true);
-    SqzApplication sq;
-    sq.LogRegClass();
+//    SqzApplication sq;
+//    sq.LogRegClass();
 
+//    TreeWidgetTest t;
+//    t.show();
+        TreeWidget     *m_tree        = new TreeWidget;
+m_tree->loadJsonFile("/home/sqz/桌面/1/sqz/build-Sqz-Desktop_Qt_5_12_9_GCC_64bit-Debug/1.json");
+    m_tree->show();
+    m_tree->setEditableAll(false);
+
+    // ------------------------------------------------------------------
+    // 2) 开启"点击整行展开/缩回"
+    // ------------------------------------------------------------------
+    m_tree->setClickRowToExpand(true);
 //    Form f;
 //    f.show();
-        MainWindow win;
-        win.show();
+//        MainWindow win;
+//        win.show();
 //    KeyboardWidget r;
 //    r.show();
     //LogTest();

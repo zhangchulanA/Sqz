@@ -68,7 +68,6 @@ protected:
 
 
 };
-#define RETURNNAME  QString className() const override{return this->metaObject()->className();}
 
 }
 #endif // SqzWidget_H

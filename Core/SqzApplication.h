@@ -72,8 +72,10 @@ public:
 
     //打印全部已注册类
     void LogRegClass();
+
     // 辅助函数：获取视图类型
     QString getViewType(const QString& className) const;
+
     // 提供访问 Hub 的接口
     SqzHub& hub() { return m_hub; }
 public:
@@ -109,9 +111,6 @@ public:
     //重启服务（关闭后重新打开）
     void RestartService(const QString& className);
 
-    //通过类名获取已创建的单例对象
-    void* GetObject(const QString& ClassName) const;
-
     //带类型转换的便捷版本（T必须是QObject派生
     template<typename T>
     T* GetObjectAs(const QString& ClassName) const{
@@ -122,6 +121,22 @@ public:
 
     //检查对象是否存在
     bool HasObject(const QString& className) const;
+
+    //=====================临时对象操作=====================
+
+    //带类型转换的临时对象创建 （T必须是 QObject派生）
+    template<typename T>
+    T* CreateTempAs(const QString& className){
+        static_assert (std::is_base_of_v<QObject,T>,"CreateTempAs<T>: T必须是 QObject 派生类");
+        return qobject_cast<T*>(static_cast<QObject*>(CreateTemp(className)));
+    }
+
+    template<typename T>
+    void DeleteTempAs(const QString& className,T* ptr){
+        static_assert (std::is_base_of_v<QObject,T>,"DeleteTempAs<T>: T必须是 QObject 派生类");
+        DeleteTemp(className,static_cast<void*>(ptr));
+    }
+
 private:
     // 读取本地 AppConfig.json
     bool LoadConfig();
@@ -145,6 +160,15 @@ private:
     // 统一创建Widget/Quick所有视图
     void CreateViews();
 
+    //通过类名获取已创建的单例对象
+    void* GetObject(const QString& ClassName) const;
+
+    //创建临时对象（不入池，辅助函数）
+    void* CreateTemp(const QString& className);
+
+    //销毁临时对象
+    void DeleteTemp(const QString& className,void* ptr);
+
 private slots:
     // 主窗口关闭触发退出流程
     void OnMainWindowClose();
@@ -153,7 +177,7 @@ private:
 
     AppConfig m_Cfg;
 
-    bool m_InitFailed = false;   // D1：主窗口创建失败标志，Init 中检查后返回 false 中止启动
+    bool m_InitFailed = false;   //主窗口创建失败标志，Init 中检查后返回 false 中止启动
 
     static SqzApplication* m_s_instance;
 

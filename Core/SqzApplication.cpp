@@ -433,6 +433,18 @@ bool SqzApplication::HasObject(const QString& className) const {
     return m_hub.IsExist(className);
 }
 
+void *SqzApplication::CreateTemp(const QString &className)
+{
+    return hub().CreateTemp(className);
+}
+
+void SqzApplication::DeleteTemp(const QString &className, void *ptr)
+{
+    if(ptr){
+        m_hub.DeleteTemp(className,ptr);
+    }
+}
+
 void SqzApplication::OnMainWindowClose()
 {
     QuitApp();

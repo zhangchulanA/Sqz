@@ -884,7 +884,7 @@ signals:
      * 重新定义QTableView的SelectionChanged，适配Q_PROPERTY的NOTIFY信号
      * @note 对应Q_PROPERTY的NOTIFY信号，支持属性绑定
      */
-    void SelectionChanged();
+    void SelectionChanged(const TableRowData& rowdata);
 
     /**
      * @brief 分页状态变更信号（转发自模型）

@@ -18,7 +18,7 @@ namespace Sqz {
 
 // 用法: VIEW_MODE(类型, 名称)
 // 示例: VIEW_MODE(int, age)
-#define VIEW_MODE(type, name)                         \
+#define VIEW_MODEL(type, name)                         \
     Q_PROPERTY(type m_##name READ get##name WRITE set##name NOTIFY name##Changed) \
     public:                                                              \
     type get##name() const { return m_##name; }                            \
@@ -31,8 +31,7 @@ namespace Sqz {
     Q_SIGNALS:                                                           \
     void name##Changed(type val);                                        \
     private:                                                             \
-    type m_##name;                                                       \
-    public:
+    type m_##name;
 
 // ==================== 获取当前类的全部属性 ====================
 // 自动生成 JSON 序列化（仅包含当前类定义的属性，自动排除父类）

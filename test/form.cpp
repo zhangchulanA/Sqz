@@ -37,26 +37,25 @@ Form::~Form()
 void Form::onInit()
 {
     loginfo << "onInit";
- QList<TableRowData> rows;
+    QList<TableRowData> rows;
     for(int i=0;i<15;i++){
 
-    TableRowData row;
-    row.set("Sender", i);
-    row.set("Typc", "2");
-    row.set("Read state", "3");
-    row.set("Despatch T.", "4");
+        TableRowData row;
+        row.set("Sender", i);
+        row.set("Typc", "2");
+        row.set("Read state", "3");
+        row.set("Despatch T.", "4");
 
-    rows.append(row);
+        rows.append(row);
 
     }
-        ui->tableView->addRows(rows);
+    ui->tableView->addRows(rows);
 }
 
 void Form::onClose()
 {
     loginfo << "onClose";
 }
-
 
 void Form::on_pushButton_clicked()
 {

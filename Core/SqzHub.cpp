@@ -40,6 +40,7 @@ ClassMeta SqzHub::getMetaForClass(const QString &fullname) const
     QReadLocker locker(&GetFactoryLock());
     return m_classTable.value(fullname, ClassMeta{});   // 未注册返回空 meta
 }
+
 bool SqzHub::IsAsyncService(const QString &ClassName) const
 {
     const QString fullname = maybeAddThreadPrefix(ClassName);
@@ -85,7 +86,7 @@ void SqzHub::destroyAsync(const QString &fullname, QThread *thread, QObject *obj
         return;
     }
 
-    // ---- 分支 C：线程活着 ----
+    // ---- 线程活着 ----
     if (obj) {
         invokeOnClose(obj);
 
@@ -121,12 +122,12 @@ void *SqzHub::createInternal(const QString &ClassName, CreateMode mode, const QV
     void* raw = nullptr;
     ClassMeta meta;
 
-    // ===== 阶段 1：创建锁内 =====
+    // ===== 创建锁内 =====
     {
         static QMutex s_createMutex;
         QMutexLocker createLk(&s_createMutex);
 
-        // 检查 1：池中已存在
+        //池中已存在
         {
             void* existing = nullptr;
             {
@@ -140,7 +141,7 @@ void *SqzHub::createInternal(const QString &ClassName, CreateMode mode, const QV
             }
         }
 
-        // 检查 2：类是否注册 + 取 meta
+        // 类是否注册 + 取 meta
         {
             QReadLocker locker(&GetFactoryLock());
             auto it = m_classTable.constFind(fullname);
@@ -188,7 +189,7 @@ void *SqzHub::createInternal(const QString &ClassName, CreateMode mode, const QV
         }
     }
 
-    // ===== 阶段 2：锁外 =====
+    // ===== 锁外 =====
     if (meta.isQObject) {
         QObject* obj = static_cast<QObject*>(raw);
         ApplyPropsToObject(obj, props);
